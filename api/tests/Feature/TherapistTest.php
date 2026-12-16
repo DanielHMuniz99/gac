@@ -1,0 +1,79 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class TherapistTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_master_can_create_and_list_therapists_without_exposing_passwords(): void
+    {
+        $master = User::factory()->create(['role' => 'master', 'is_active' => true]);
+        $this->actingAs($master);
+
+        $response = $this->postJson('/api/therapists', [
+            'name' => 'Terapeuta',
+            'email' => 'therapist@example.com',
+            'password' => 'test-password',
+            'role' => 'master',
+        ])->assertCreated()->assertJsonMissingPath('therapist.password');
+
+        $therapist = User::where('uid', $response->json('therapist.uid'))->firstOrFail();
+        $this->assertSame('therapist', $therapist->role);
+        $this->assertTrue(Hash::check('test-password', $therapist->password));
+        $this->getJson('/api/therapists')->assertOk()
+            ->assertJsonCount(1, 'therapists')
+            ->assertJsonPath('therapists.0.uid', $therapist->uid)
+            ->assertJsonMissingPath('therapists.0.id')
+            ->assertJsonMissingPath('therapists.0.password');
+    }
+
+    public function test_master_views_therapist_by_hex_uid_only(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'master', 'is_active' => true]));
+        $therapist = User::factory()->create(['role' => 'therapist', 'is_active' => true]);
+        $master = User::factory()->create(['role' => 'master', 'is_active' => true]);
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $therapist->uid);
+        $this->getJson("/api/therapists/{$therapist->uid}")->assertOk()
+            ->assertJsonPath('therapist.email', $therapist->email)
+            ->assertJsonMissingPath('therapist.id')
+            ->assertJsonMissingPath('therapist.password');
+        $this->getJson("/api/therapists/{$therapist->id}")->assertNotFound();
+        $this->getJson("/api/therapists/{$master->uid}")->assertNotFound();
+    }
+
+    public function test_therapists_and_guests_cannot_list_or_create_users(): void
+    {
+        $this->getJson('/api/therapists')->assertUnauthorized();
+        $this->postJson('/api/therapists', [])->assertUnauthorized();
+        $this->actingAs(User::factory()->create(['role' => 'therapist', 'is_active' => true]));
+        $this->getJson('/api/therapists')->assertForbidden();
+        $this->getJson('/api/therapists/'.str_repeat('a', 32))->assertForbidden();
+        $this->postJson('/api/therapists', [])->assertForbidden();
+    }
+
+    public function test_inactive_master_cannot_access_therapists(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'master', 'is_active' => false]));
+        $this->getJson('/api/therapists')->assertUnauthorized();
+        $this->assertGuest();
+    }
+
+    public function test_creation_validates_credentials_and_unique_email(): void
+    {
+        $master = User::factory()->create(['role' => 'master', 'is_active' => true]);
+        $this->actingAs($master);
+        $this->postJson('/api/therapists', [
+            'name' => '',
+            'email' => $master->email,
+            'password' => 'short',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['name', 'email', 'password']);
+        $this->assertDatabaseCount('users', 1);
+    }
+}

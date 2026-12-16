@@ -1,0 +1,341 @@
+{
+  "id": "anamnese-psicologia-clinica-v1",
+  "nome": "Anamnese - Psicologia Clínica",
+  "especialidade": "Psicologia Clínica",
+  "versao": "1.0",
+  "descricao": "Modelo padrão de anamnese para atendimento em psicologia clínica",
+  "secoes": [
+    {
+      "id": "identificacao",
+      "titulo": "1. Identificação",
+      "campos": [
+        {
+          "id": "nome_completo",
+          "label": "Nome completo",
+          "tipo": "string",
+          "obrigatorio": true,
+          "placeholder": "Nome completo do paciente"
+        },
+        {
+          "id": "data_nascimento",
+          "label": "Data de nascimento",
+          "tipo": "date",
+          "obrigatorio": true
+        },
+        {
+          "id": "idade",
+          "label": "Idade",
+          "tipo": "number",
+          "obrigatorio": false
+        },
+        {
+          "id": "genero",
+          "label": "Gênero",
+          "tipo": "select",
+          "obrigatorio": true,
+          "opcoes": ["Feminino", "Masculino", "Não-binário", "Prefiro não informar", "Outro"]
+        },
+        {
+          "id": "estado_civil",
+          "label": "Estado civil",
+          "tipo": "select",
+          "obrigatorio": false,
+          "opcoes": ["Solteiro(a)", "Casado(a)", "União estável", "Divorciado(a)", "Viúvo(a)", "Separado(a)"]
+        },
+        {
+          "id": "escolaridade",
+          "label": "Escolaridade",
+          "tipo": "select",
+          "obrigatorio": false,
+          "opcoes": ["Fundamental incompleto", "Fundamental completo", "Médio incompleto", "Médio completo", "Superior incompleto", "Superior completo", "Pós-graduação"]
+        },
+        {
+          "id": "profissao",
+          "label": "Profissão / Ocupação",
+          "tipo": "string",
+          "obrigatorio": false
+        },
+        {
+          "id": "com_quem_mora",
+          "label": "Com quem mora atualmente",
+          "tipo": "textarea",
+          "obrigatorio": false
+        }
+      ]
+    },
+    {
+      "id": "motivo_consulta",
+      "titulo": "2. Motivo da Consulta / Queixa Principal",
+      "campos": [
+        {
+          "id": "queixa_principal",
+          "label": "Qual o principal motivo que o(a) trouxe até aqui?",
+          "tipo": "textarea",
+          "obrigatorio": true,
+          "placeholder": "Descreva com as palavras do paciente"
+        },
+        {
+          "id": "quando_iniciou",
+          "label": "Quando esse problema começou?",
+          "tipo": "string",
+          "obrigatorio": false
+        },
+        {
+          "id": "intensidade_atual",
+          "label": "Em uma escala de 0 a 10, qual a intensidade do sofrimento atual?",
+          "tipo": "scale",
+          "min": 0,
+          "max": 10,
+          "obrigatorio": false
+        },
+        {
+          "id": "o_que_espera",
+          "label": "O que você espera deste atendimento?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        }
+      ]
+    },
+    {
+      "id": "historia_problema",
+      "titulo": "3. História do Problema Atual",
+      "campos": [
+        {
+          "id": "evolucao_sintomas",
+          "label": "Como os sintomas evoluíram desde o início até hoje?",
+          "tipo": "textarea",
+          "obrigatorio": true
+        },
+        {
+          "id": "fatores_desencadeantes",
+          "label": "Existe algum evento ou situação que você acredita ter desencadeado ou piorado o problema?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "fatores_melhora_piora",
+          "label": "O que costuma melhorar ou piorar os sintomas?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "impacto_vida",
+          "label": "Como esse problema tem impactado sua vida (trabalho, relacionamentos, rotina, lazer)?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        }
+      ]
+    },
+    {
+      "id": "antecedentes_pessoais",
+      "titulo": "4. Antecedentes Pessoais",
+      "campos": [
+        {
+          "id": "infancia",
+          "label": "Como foi sua infância? (relação com pais, irmãos, escola, traumas, etc.)",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "adolescencia",
+          "label": "Como foi sua adolescência?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "historico_relacionamentos",
+          "label": "Histórico de relacionamentos afetivos significativos",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "experiencia_trauma",
+          "label": "Já vivenciou alguma situação traumática (abuso, violência, perda importante, acidente etc.)?",
+          "tipo": "select",
+          "obrigatorio": false,
+          "opcoes": ["Sim", "Não", "Prefiro não responder agora"]
+        },
+        {
+          "id": "descricao_trauma",
+          "label": "Se sim, gostaria de contar um pouco sobre isso?",
+          "tipo": "textarea",
+          "obrigatorio": false,
+          "condicional": {
+            "campo": "experiencia_trauma",
+            "valor": "Sim"
+          }
+        }
+      ]
+    },
+    {
+      "id": "historia_familiar",
+      "titulo": "5. História Familiar",
+      "campos": [
+        {
+          "id": "estrutura_familiar",
+          "label": "Descreva a estrutura da sua família de origem",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "doencas_familiares",
+          "label": "Há histórico de transtornos mentais, depressão, ansiedade, suicídio, dependência química ou outras doenças importantes na família?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "relacao_familia_atual",
+          "label": "Como é sua relação atual com a família?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        }
+      ]
+    },
+    {
+      "id": "saude_fisica_medicamentos",
+      "titulo": "6. Saúde Física e Medicamentos",
+      "campos": [
+        {
+          "id": "problemas_saude",
+          "label": "Possui algum problema de saúde física importante?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "usa_medicamentos",
+          "label": "Faz uso de algum medicamento atualmente?",
+          "tipo": "select",
+          "obrigatorio": false,
+          "opcoes": ["Sim", "Não"]
+        },
+        {
+          "id": "lista_medicamentos",
+          "label": "Quais medicamentos e dosagens?",
+          "tipo": "textarea",
+          "obrigatorio": false,
+          "condicional": {
+            "campo": "usa_medicamentos",
+            "valor": "Sim"
+          }
+        },
+        {
+          "id": "acompanhamento_psiquiatrico",
+          "label": "Já fez ou faz acompanhamento com psiquiatra?",
+          "tipo": "select",
+          "obrigatorio": false,
+          "opcoes": ["Sim, atualmente", "Sim, no passado", "Nunca"]
+        },
+        {
+          "id": "internacoes",
+          "label": "Já teve alguma internação psiquiátrica?",
+          "tipo": "select",
+          "obrigatorio": false,
+          "opcoes": ["Sim", "Não"]
+        }
+      ]
+    },
+    {
+      "id": "habitos_vida",
+      "titulo": "7. Hábitos de Vida",
+      "campos": [
+        {
+          "id": "sono",
+          "label": "Como está a qualidade do seu sono?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "alimentacao",
+          "label": "Como está sua alimentação?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "atividade_fisica",
+          "label": "Pratica atividade física?",
+          "tipo": "select",
+          "obrigatorio": false,
+          "opcoes": ["Sim, regularmente", "Às vezes", "Raramente", "Nunca"]
+        },
+        {
+          "id": "uso_substancias",
+          "label": "Faz uso de álcool, tabaco ou outras substâncias?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "rede_apoio",
+          "label": "Você tem pessoas com quem pode contar (rede de apoio)?",
+          "tipo": "textarea",
+          "obrigatorio": false
+        }
+      ]
+    },
+    {
+      "id": "avaliacao_estado_mental",
+      "titulo": "8. Avaliação do Estado Mental (observações do terapeuta)",
+      "campos": [
+        {
+          "id": "aparencia_comportamento",
+          "label": "Aparência e comportamento",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "humor_afeto",
+          "label": "Humor e afeto",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "pensamento",
+          "label": "Curso e conteúdo do pensamento",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "percepcao",
+          "label": "Percepção (alucinações, ilusões etc.)",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "risco_suicida",
+          "label": "Avaliação de risco suicida / heteroagressividade",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "insight_julgamento",
+          "label": "Insight e julgamento",
+          "tipo": "textarea",
+          "obrigatorio": false
+        }
+      ]
+    },
+    {
+      "id": "observacoes_finais",
+      "titulo": "9. Observações Finais e Planejamento",
+      "campos": [
+        {
+          "id": "hipoteses_iniciais",
+          "label": "Hipóteses diagnósticas / impressões iniciais",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "objetivos_terapeuticos",
+          "label": "Objetivos terapêuticos iniciais",
+          "tipo": "textarea",
+          "obrigatorio": false
+        },
+        {
+          "id": "observacoes_gerais",
+          "label": "Observações gerais",
+          "tipo": "textarea",
+          "obrigatorio": false
+        }
+      ]
+    }
+  ]
+}

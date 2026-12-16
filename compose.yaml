@@ -1,0 +1,60 @@
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: clinical-platform-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: local_root_password
+      MYSQL_DATABASE: clinical_platform
+      MYSQL_USER: clinical_user
+      MYSQL_PASSWORD: local_dev_password
+    ports:
+      - "3309:3306"
+    volumes:
+      - clinical_platform_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "clinical_user", "--password=local_dev_password"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./api
+    container_name: clinical-platform-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      APP_URL: http://localhost:8100
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: clinical_platform
+      DB_USERNAME: clinical_user
+      DB_PASSWORD: local_dev_password
+    ports:
+      - "8100:8000"
+    volumes:
+      - ./api:/var/www/html
+      - clinical_platform_api_vendor:/var/www/html/vendor
+
+  app:
+    build: ./app
+    container_name: clinical-platform-app
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "5100:5173"
+    volumes:
+      - ./app:/usr/src/app
+      - clinical_platform_app_node_modules:/usr/src/app/node_modules
+
+volumes:
+  clinical_platform_mysql_data:
+  clinical_platform_api_vendor:
+  clinical_platform_app_node_modules:
