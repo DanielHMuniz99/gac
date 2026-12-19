@@ -2,25 +2,38 @@
 
 ## Executar localmente
 
-1. Configure o banco e a chave da aplicação em `api/.env` e execute, em `api/`, `php artisan migrate` e `php artisan serve`.
-2. Em `app/`, copie `.env.example` para `.env.local` e ajuste `API_PROXY_TARGET` para o endereço exibido pelo Laravel, por exemplo `http://127.0.0.1:8001`.
-3. Em `app/`, execute `npm install` e `npm run dev`. Acesse o endereço informado pelo Vite.
+Para subir frontend, API, MySQL, registro central de tenants e RabbitMQ juntos,
+siga o [README da raiz](../README.md). A aplicação local usa
+`http://gacc.localhost:5100`; o Vite encaminha `/api` à API mantendo o
+subdomínio para selecionar o banco da empresa.
 
-O Vite encaminha `/api` para `API_PROXY_TARGET`, que usa `http://127.0.0.1:8000` por padrão. Se o Laravel iniciar em outra porta, atualize `.env.local` e reinicie o Vite. Como alternativa, use `php artisan serve --port=8001` para solicitar uma porta específica; confira sempre o endereço exibido pelo comando.
+O painel privado de administração fica em `http://admin.localhost:5100`.
+Crie a conta administrativa pela CLI (`platform-admin:create`); não há cadastro
+público. A tela lista empresas, inicia o provisionamento isolado e permite
+repetir uma tentativa que falhou.
 
-A autenticação usa sessão Laravel e proteção CSRF; não há cadastro público. Para criar um usuário, use `php artisan tinker` em `api/` e, no console interativo, execute:
+A autenticação usa sessão Laravel e proteção CSRF. O primeiro usuário master
+da primeira empresa é criado conforme o README da raiz. Para novas empresas, o
+master recebe um convite de uso único ou, no ambiente local quando configurado,
+é criado com uma senha padrão.
 
-```php
-App\Models\User::create(['name' => 'Nome', 'email' => 'usuario@exemplo.com', 'password' => 'uma-senha-forte']);
-```
-
-Substitua os valores e use uma senha forte; o modelo salva a senha com hash. O seeder de exemplo contém credenciais de teste e não deve ser executado em produção.
-
-Cada instalação da API deve apontar para o banco de uma única empresa. O papel (`master` ou `therapist`) fica no usuário desse banco; somente um master ativo pode listar ou cadastrar terapeutas. A migração de papéis preserva os registros antigos de `tenants` e `tenant_user`, mas eles não são usados para autorização. Se houver papéis antigos conflitantes ou desconhecidos, a migração será interrompida para revisão.
+Cada subdomínio ativo seleciona um banco MySQL separado, com usuários, pacientes,
+formulários, sessões e papéis próprios. O papel (`master` ou `therapist`) fica
+no usuário daquele banco; somente um master ativo pode listar ou cadastrar
+terapeutas. O cadastro de novas empresas e bancos é feito pelo painel da
+plataforma ou pelo comando `php artisan tenants:create`,
+documentados no README da raiz.
+As tabelas legadas `tenants` e `tenant_user` não são usadas para autorização;
+os papéis legados são copiados para `users` pela migração. Se houver papéis
+conflitantes ou desconhecidos nos dados antigos, a migração será interrompida
+para revisão.
 
 Para criar dados de exemplo, defina `MASTER_SEED_PASSWORD` em `api/.env` e execute `php artisan db:seed --class=MasterUserSeeder` em `api/`. O seeder cria o usuário `admin@example.com` com o papel `master`. Ele é restrito a ambientes `local` e `testing`, não altera usuários existentes e não redefine a senha ao ser executado novamente. Nunca use credenciais de exemplo em produção.
 
-Em produção, sirva o frontend e encaminhe `/api` para o Laravel no mesmo domínio, usando HTTPS e cookies seguros (`SESSION_SECURE_COOKIE=true`). Execute as migrações antes de receber acessos.
+Em produção, configure DNS curinga e HTTPS para os subdomínios das empresas,
+sirva o frontend e encaminhe `/api` para o Laravel preservando o host original.
+Use cookies seguros (`SESSION_SECURE_COOKIE=true`) e execute as migrações antes
+de receber acessos.
 
 A migração de sessões reutiliza uma tabela `sessions` existente com as colunas esperadas. Para preservar possíveis dados anteriores, seu rollback não remove essa tabela.
 
@@ -29,6 +42,7 @@ A migração de sessões reutiliza uma tabela `sessions` existente com as coluna
 | URL | Tela | Acesso |
 | --- | --- | --- |
 | `/` | Visão geral | Todos |
+| `/primeiro-acesso` | Definir senha do convite | Master convidado |
 | `/terapeutas` | Terapeutas | Master |
 | `/pacientes` | Pacientes | Master |
 

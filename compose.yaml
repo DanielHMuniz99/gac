@@ -19,15 +19,89 @@ services:
       timeout: 5s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: clinical-platform-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: clinical_user
+      RABBITMQ_DEFAULT_PASS: local_dev_password
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - clinical_platform_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  tenant-bootstrap:
+    build: ./api
+    container_name: clinical-platform-tenant-bootstrap
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    entrypoint: ["/usr/local/bin/tenant-bootstrap-entrypoint.sh"]
+    environment:
+      TENANCY_ENABLED: "true"
+      TENANT_ROOT_DOMAIN: localhost
+      TENANT_FIRST_SLUG: gacc
+      TENANT_FIRST_NAME: GACC
+      TENANT_REGISTRY_DB_HOST: mysql
+      TENANT_REGISTRY_DB_PORT: 3306
+      TENANT_REGISTRY_DB_DATABASE: gacc_registry
+      TENANT_REGISTRY_DB_USERNAME: gacc_registry
+      TENANT_REGISTRY_DB_PASSWORD: local_registry_password
+      TENANT_PROVISIONER_DB_HOST: mysql
+      TENANT_PROVISIONER_DB_PORT: 3306
+      TENANT_PROVISIONER_DB_DATABASE: mysql
+      TENANT_PROVISIONER_ENABLED: "true"
+      TENANT_PROVISIONER_DB_USERNAME: ${TENANT_PROVISIONER_DB_USERNAME:-root}
+      TENANT_PROVISIONER_DB_PASSWORD: ${TENANT_PROVISIONER_DB_PASSWORD:-local_root_password}
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: clinical_platform
+      DB_USERNAME: clinical_user
+      DB_PASSWORD: local_dev_password
+    volumes:
+      - ./api:/var/www/html
+      - clinical_platform_api_vendor:/var/www/html/vendor
+
   api:
     build: ./api
     container_name: clinical-platform-api
     restart: unless-stopped
     depends_on:
+      tenant-bootstrap:
+        condition: service_completed_successfully
       mysql:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     environment:
       APP_URL: http://localhost:8100
+      TENANCY_ENABLED: "true"
+      TENANT_PROVISIONER_ENABLED: "false"
+      TENANT_ROOT_DOMAIN: localhost
+      TENANT_FIRST_SLUG: gacc
+      TENANT_FIRST_NAME: GACC
+      TENANT_REGISTRY_DB_HOST: mysql
+      TENANT_REGISTRY_DB_PORT: 3306
+      TENANT_REGISTRY_DB_DATABASE: gacc_registry
+      TENANT_REGISTRY_DB_USERNAME: gacc_registry
+      TENANT_REGISTRY_DB_PASSWORD: local_registry_password
+      TENANT_INVITATION_URL: http://{tenant}.localhost:5100/primeiro-acesso#token={token}
+      TENANT_PROVISIONING_QUEUE_CONNECTION: rabbitmq
+      WELCOME_MAIL_QUEUE_CONNECTION: rabbitmq
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: clinical_user
+      RABBITMQ_PASSWORD: local_dev_password
+      RABBITMQ_VHOST: /
       DB_CONNECTION: mysql
       DB_HOST: mysql
       DB_PORT: 3306
@@ -36,6 +110,79 @@ services:
       DB_PASSWORD: local_dev_password
     ports:
       - "8100:8000"
+    volumes:
+      - ./api:/var/www/html
+      - clinical_platform_api_vendor:/var/www/html/vendor
+
+  tenant-provisioner:
+    build: ./api
+    container_name: clinical-platform-tenant-provisioner
+    restart: unless-stopped
+    entrypoint: []
+    command: ["php", "artisan", "queue:work", "rabbitmq", "--queue=tenant-provisioning", "--tries=3", "--sleep=3", "--timeout=300"]
+    depends_on:
+      tenant-bootstrap:
+        condition: service_completed_successfully
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      TENANCY_ENABLED: "true"
+      TENANT_ROOT_DOMAIN: localhost
+      TENANT_REGISTRY_DB_HOST: mysql
+      TENANT_REGISTRY_DB_PORT: 3306
+      TENANT_REGISTRY_DB_DATABASE: gacc_registry
+      TENANT_REGISTRY_DB_USERNAME: gacc_registry
+      TENANT_REGISTRY_DB_PASSWORD: local_registry_password
+      TENANT_PROVISIONER_DB_HOST: mysql
+      TENANT_PROVISIONER_DB_PORT: 3306
+      TENANT_PROVISIONER_DB_DATABASE: mysql
+      TENANT_PROVISIONER_ENABLED: "true"
+      TENANT_PROVISIONER_DB_USERNAME: ${TENANT_PROVISIONER_DB_USERNAME:-root}
+      TENANT_PROVISIONER_DB_PASSWORD: ${TENANT_PROVISIONER_DB_PASSWORD:-local_root_password}
+      TENANT_INVITATION_URL: http://{tenant}.localhost:5100/primeiro-acesso#token={token}
+      TENANT_PROVISIONING_QUEUE_CONNECTION: rabbitmq
+      WELCOME_MAIL_QUEUE_CONNECTION: rabbitmq
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: clinical_platform
+      DB_USERNAME: clinical_user
+      DB_PASSWORD: local_dev_password
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: clinical_user
+      RABBITMQ_PASSWORD: local_dev_password
+      RABBITMQ_VHOST: /
+    volumes:
+      - ./api:/var/www/html
+      - clinical_platform_api_vendor:/var/www/html/vendor
+
+  queue-worker:
+    build: ./api
+    container_name: clinical-platform-queue-worker
+    restart: unless-stopped
+    entrypoint: []
+    command: ["php", "artisan", "queue:work", "rabbitmq", "--tries=3", "--sleep=3"]
+    depends_on:
+      api:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: clinical_platform
+      DB_USERNAME: clinical_user
+      DB_PASSWORD: local_dev_password
+      TENANT_PROVISIONER_ENABLED: "false"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: clinical_user
+      RABBITMQ_PASSWORD: local_dev_password
+      RABBITMQ_VHOST: /
     volumes:
       - ./api:/var/www/html
       - clinical_platform_api_vendor:/var/www/html/vendor
@@ -56,5 +203,6 @@ services:
 
 volumes:
   clinical_platform_mysql_data:
+  clinical_platform_rabbitmq_data:
   clinical_platform_api_vendor:
   clinical_platform_app_node_modules:

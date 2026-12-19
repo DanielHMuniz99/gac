@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Mail\WelcomeTherapist;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class TherapistTest extends TestCase
@@ -31,6 +33,25 @@ class TherapistTest extends TestCase
             ->assertJsonPath('therapists.0.uid', $therapist->uid)
             ->assertJsonMissingPath('therapists.0.id')
             ->assertJsonMissingPath('therapists.0.password');
+    }
+
+    public function test_creating_therapist_queues_welcome_email_on_rabbitmq_without_password(): void
+    {
+        config(['queue.welcome_mail_connection' => 'rabbitmq']);
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['role' => 'master', 'is_active' => true]));
+
+        $this->postJson('/api/therapists', [
+            'name' => 'Terapeuta',
+            'email' => 'therapist@example.com',
+            'password' => 'test-password',
+        ])->assertCreated();
+
+        Mail::assertQueued(WelcomeTherapist::class, function (WelcomeTherapist $mail) {
+            return $mail->hasTo('therapist@example.com')
+                && $mail->connection === 'rabbitmq'
+                && ! str_contains(serialize($mail), 'test-password');
+        });
     }
 
     public function test_master_views_therapist_by_hex_uid_only(): void

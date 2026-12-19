@@ -8,8 +8,12 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [vue()],
     server: {
+      allowedHosts: ['.localhost'],
       proxy: {
-        '/api': env.API_PROXY_TARGET || 'http://127.0.0.1:8000',
+        '/api': {
+          target: env.API_PROXY_TARGET || 'http://127.0.0.1:8000',
+          changeOrigin: false,
+        },
       },
     },
   }

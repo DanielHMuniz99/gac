@@ -64,6 +64,42 @@ return [
             ]) : [],
         ],
 
+        'tenant_registry' => [
+            'driver' => env('TENANT_REGISTRY_DB_CONNECTION', 'mysql'),
+            'url' => env('TENANT_REGISTRY_DB_URL'),
+            'host' => env('TENANT_REGISTRY_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('TENANT_REGISTRY_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('TENANT_REGISTRY_DB_DATABASE', 'gacc_registry'),
+            'username' => env('TENANT_REGISTRY_DB_USERNAME', 'gacc_registry'),
+            'password' => env('TENANT_REGISTRY_DB_PASSWORD', ''),
+            'unix_socket' => env('TENANT_REGISTRY_DB_SOCKET', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                Mysql::ATTR_SSL_CA => env('TENANT_REGISTRY_MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
+        'tenant_provisioner' => [
+            'driver' => 'mysql',
+            'host' => env('TENANT_PROVISIONER_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('TENANT_PROVISIONER_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('TENANT_PROVISIONER_DB_DATABASE', 'mysql'),
+            'username' => env('TENANT_PROVISIONER_ENABLED', false) ? env('TENANT_PROVISIONER_DB_USERNAME') : null,
+            'password' => env('TENANT_PROVISIONER_ENABLED', false) ? env('TENANT_PROVISIONER_DB_PASSWORD') : null,
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                Mysql::ATTR_SSL_CA => env('TENANT_PROVISIONER_MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),
