@@ -114,6 +114,7 @@ filtros e demais ações ainda não estão integrados ao backend.
 O caminho de navegação das telas da empresa é gerado automaticamente pela URL.
 Para personalizar o nome de uma rota, use `meta.breadcrumb` no roteador; para
 segmentos sem rota própria, o caminho aparece sem link.
+O botão de menu no cabeçalho permite esconder ou mostrar o menu lateral.
 
 ## Auditoria opcional com MongoDB
 

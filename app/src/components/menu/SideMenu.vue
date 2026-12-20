@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { User } from '../api'
-import BrandMark from './BrandMark.vue'
+import type { User } from '../../api'
+import BrandMark from '../BrandMark.vue'
 
 defineProps<{ tenantName: string; user: User; busy: boolean }>()
 defineEmits<{ logout: [] }>()
