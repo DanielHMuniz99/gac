@@ -20,17 +20,28 @@ class TherapistTest extends TestCase
 
         $response = $this->postJson('/api/therapists', [
             'name' => 'Terapeuta',
+            'cpf' => '52998224725',
+            'cellphone' => '11999999999',
+            'birth_date' => '1990-04-20',
             'email' => 'therapist@example.com',
             'password' => 'test-password',
-            'role' => 'master',
+            'role' => 'therapist',
         ])->assertCreated()->assertJsonMissingPath('therapist.password');
 
         $therapist = User::where('uid', $response->json('therapist.uid'))->firstOrFail();
         $this->assertSame('therapist', $therapist->role);
+        $this->assertSame('52998224725', $therapist->cpf);
+        $this->assertSame('11999999999', $therapist->cellphone);
+        $this->assertSame('1990-04-20', $therapist->birth_date->format('Y-m-d'));
+        $this->assertTrue($therapist->must_change_password);
         $this->assertTrue(Hash::check('test-password', $therapist->password));
+        $this->postJson('/api/therapists', [
+            'name' => 'Duplicado', 'cpf' => '529.982.247-25', 'cellphone' => '(11) 99999-9999',
+            'birth_date' => '1991-04-20', 'email' => 'duplicate@example.com',
+            'password' => 'test-password', 'role' => 'therapist',
+        ])->assertUnprocessable()->assertJsonValidationErrors('cpf');
         $this->getJson('/api/therapists')->assertOk()
-            ->assertJsonCount(1, 'therapists')
-            ->assertJsonPath('therapists.0.uid', $therapist->uid)
+            ->assertJsonCount(2, 'therapists')
             ->assertJsonMissingPath('therapists.0.id')
             ->assertJsonMissingPath('therapists.0.password');
     }
@@ -43,8 +54,12 @@ class TherapistTest extends TestCase
 
         $this->postJson('/api/therapists', [
             'name' => 'Terapeuta',
+            'cpf' => '52998224725',
+            'cellphone' => '11999999999',
+            'birth_date' => '1990-04-20',
             'email' => 'therapist@example.com',
             'password' => 'test-password',
+            'role' => 'therapist',
         ])->assertCreated();
 
         Mail::assertQueued(WelcomeTherapist::class, function (WelcomeTherapist $mail) {
@@ -66,7 +81,7 @@ class TherapistTest extends TestCase
             ->assertJsonMissingPath('therapist.id')
             ->assertJsonMissingPath('therapist.password');
         $this->getJson("/api/therapists/{$therapist->id}")->assertNotFound();
-        $this->getJson("/api/therapists/{$master->uid}")->assertNotFound();
+        $this->getJson("/api/therapists/{$master->uid}")->assertOk()->assertJsonPath('therapist.role', 'master');
     }
 
     public function test_therapists_and_guests_cannot_list_or_create_users(): void
@@ -92,9 +107,30 @@ class TherapistTest extends TestCase
         $this->actingAs($master);
         $this->postJson('/api/therapists', [
             'name' => '',
+            'cpf' => '11111111111',
+            'cellphone' => '123',
+            'birth_date' => now()->addDay()->toDateString(),
             'email' => $master->email,
             'password' => 'short',
-        ])->assertUnprocessable()->assertJsonValidationErrors(['name', 'email', 'password']);
+            'role' => 'invalid',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['name', 'cpf', 'cellphone', 'birth_date', 'email', 'password', 'role']);
         $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_master_can_create_an_administrator_user_with_first_login_password_change(): void
+    {
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['role' => 'master', 'is_active' => true]));
+
+        $response = $this->postJson('/api/therapists', [
+            'name' => 'Administradora', 'cpf' => '52998224725', 'cellphone' => '11999999999',
+            'birth_date' => '1990-04-20', 'email' => 'admin-user@example.com',
+            'password' => 'temporary-pass', 'role' => 'master',
+        ])->assertCreated()->assertJsonPath('therapist.role', 'master')
+            ->assertJsonPath('therapist.must_change_password', true);
+
+        $user = User::where('uid', $response->json('therapist.uid'))->firstOrFail();
+        $this->assertSame('master', $user->role);
+        $this->assertTrue($user->must_change_password);
     }
 }

@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { request } from '../api'
+import { request } from '../../api'
 
 const emit = defineEmits<{ 'session-expired': [] }>()
 
 interface Therapist {
   uid: string
   name: string
+  cpf: string
+  cellphone: string
+  birth_date: string
   email: string
+  role: 'therapist' | 'master'
   is_active: boolean
   must_change_password: boolean
   created_at: string
@@ -48,17 +52,21 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
     <div>
       <span class="section-label">EQUIPE</span>
       <h2>{{ therapist?.name ?? 'Terapeuta' }}<span class="heading-dot">.</span></h2>
-      <p class="subtitle">Detalhes do profissional.</p>
+    <p class="subtitle">Detalhes do usuário da empresa.</p>
     </div>
     <RouterLink to="/terapeutas" class="secondary-button">← Voltar</RouterLink>
   </div>
   <p v-if="loading" class="empty-state" role="status">Carregando...</p>
   <p v-else-if="error" class="error notice-error" role="alert">{{ error }}</p>
   <section v-else-if="therapist" class="content-card form-card">
-    <h3>Dados do terapeuta</h3>
+    <h3>Dados do usuário</h3>
     <dl class="detail-list">
       <dt>Nome</dt><dd>{{ therapist.name }}</dd>
+      <dt>CPF</dt><dd>{{ therapist.cpf || '—' }}</dd>
+      <dt>Celular</dt><dd>{{ therapist.cellphone || '—' }}</dd>
+      <dt>Data de nascimento</dt><dd>{{ therapist.birth_date ? formatDate(therapist.birth_date) : '—' }}</dd>
       <dt>E-mail</dt><dd>{{ therapist.email }}</dd>
+      <dt>Tipo de acesso</dt><dd>{{ therapist.role === 'master' ? 'Administrador' : 'Colaborador' }}</dd>
       <dt>Status</dt><dd><span class="status-badge">{{ therapist.is_active ? 'Ativo' : 'Inativo' }}</span></dd>
       <dt>Senha</dt><dd>{{ therapist.must_change_password ? 'Troca pendente no primeiro acesso' : 'Definida pelo terapeuta' }}</dd>
       <dt>Cadastrado em</dt><dd>{{ formatDate(therapist.created_at) }}</dd>

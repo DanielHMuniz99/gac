@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ResourceView, { type ResourceConfig } from './ResourceView.vue'
+import ResourceView, { type ResourceConfig } from '../ResourceView.vue'
 
 defineEmits<{ 'session-expired': [] }>()
 

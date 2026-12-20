@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ResourceView, { type ResourceConfig } from './ResourceView.vue'
+import ResourceView, { type ResourceConfig } from '../ResourceView.vue'
 
 defineEmits<{ 'session-expired': [] }>()
 
@@ -17,6 +17,8 @@ const config: ResourceConfig = {
   listSubtitle: 'Pessoas acompanhadas neste ambiente.',
   emptyMessage: 'Nenhum paciente cadastrado ainda.',
   successMessage: 'Paciente cadastrado com sucesso.',
+  createPath: '/pacientes/novo',
+  listPath: '/pacientes',
   endpoint: '/api/patients',
   listKey: 'patients',
   rowKey: 'uid',
@@ -42,5 +44,11 @@ const config: ResourceConfig = {
 </script>
 
 <template>
-  <ResourceView :config="config" @session-expired="$emit('session-expired')" />
+  <div class="patients-view">
+    <ResourceView :config="config" @session-expired="$emit('session-expired')" />
+  </div>
 </template>
+
+<style scoped>
+.patients-view :deep(.form-card form) { max-width: none; }
+</style>

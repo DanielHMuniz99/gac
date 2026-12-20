@@ -1,16 +1,27 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { getCsrfToken, request } from '../api'
 
 export interface Field {
   key: string
   label: string
-  type?: 'text' | 'email' | 'password' | 'date' | 'tel'
+  type?: 'text' | 'email' | 'password' | 'date' | 'tel' | 'select'
   placeholder?: string
   required?: boolean
   minlength?: number
   maxlength?: number
   autocomplete?: string
+  section?: string
+  options?: Array<{ value: string; label: string }>
+  defaultValue?: string
+  disabled?: boolean
+  submit?: boolean
+}
+
+export interface FieldSection {
+  key: string
+  title: string
 }
 
 export interface Column {
@@ -42,9 +53,11 @@ export interface ResourceConfig {
   listKey: string
   fields: Field[]
   columns: Column[]
+  sections?: FieldSection[]
   fieldErrors?: Record<string, string>
   readonly?: boolean
   createPath?: string
+  listPath?: string
   actions?: RowAction[]
   rowKey?: string
   detailPath?: string
@@ -56,6 +69,8 @@ type Row = Record<string, string | number | boolean | null>
 
 const props = defineProps<{ config: ResourceConfig }>()
 const emit = defineEmits<{ 'session-expired': [] }>()
+const route = useRoute()
+const router = useRouter()
 
 const rows = ref<Row[]>([])
 const form = ref<Record<string, string>>({})
@@ -64,9 +79,10 @@ const saving = ref(false)
 const showForm = ref(false)
 const error = ref('')
 const success = ref('')
+const isCreateRoute = computed(() => Boolean(props.config.createPath && route.path === props.config.createPath))
 
 function resetForm() {
-  form.value = Object.fromEntries(props.config.fields.map((field) => [field.key, '']))
+  form.value = Object.fromEntries(props.config.fields.map((field) => [field.key, field.defaultValue ?? '']))
 }
 
 function networkMessage(cause: unknown, fallback: string) {
@@ -105,7 +121,7 @@ async function submit() {
   success.value = ''
   try {
     const body = Object.fromEntries(
-      props.config.fields.map((field) => {
+      props.config.fields.filter((field) => field.submit !== false).map((field) => {
         const value = field.type === 'password' ? form.value[field.key] ?? '' : (form.value[field.key] ?? '').trim()
         return [field.key, value === '' && !field.required ? null : value]
       }),
@@ -127,6 +143,7 @@ async function submit() {
     resetForm()
     showForm.value = false
     await load()
+    if (isCreateRoute.value && props.config.listPath) await router.push(props.config.listPath)
     if (!error.value) success.value = props.config.successMessage
   } catch (cause) {
     error.value = networkMessage(cause, 'Não foi possível salvar.')
@@ -144,6 +161,7 @@ function toggleForm() {
 function cancel() {
   resetForm()
   showForm.value = false
+  if (isCreateRoute.value && props.config.listPath) void router.push(props.config.listPath)
 }
 
 resetForm()
@@ -157,18 +175,47 @@ onMounted(load)
       <h2>{{ config.title }}<span class="heading-dot">.</span></h2>
       <p class="subtitle">{{ config.subtitle }}</p>
     </div>
-    <RouterLink v-if="config.createPath" :to="config.createPath" class="action-button">{{ config.newLabel }}</RouterLink>
-    <button v-else-if="!config.readonly" class="action-button" type="button" @click="toggleForm">{{ showForm ? 'Fechar' : config.newLabel }}</button>
+    <RouterLink v-if="config.createPath && !isCreateRoute" :to="config.createPath" class="action-button">{{ config.newLabel }}</RouterLink>
+    <button v-else-if="!config.createPath && !config.readonly" class="action-button" type="button" @click="toggleForm">{{ showForm ? 'Fechar' : config.newLabel }}</button>
   </div>
   <p v-if="error" class="error notice-error" role="alert">{{ error }}</p>
   <p v-if="success" class="notice-success" role="status">{{ success }}</p>
-  <section v-if="showForm && !config.readonly" class="content-card form-card">
+  <section v-if="(isCreateRoute || showForm) && !config.readonly" class="content-card form-card">
     <h3>{{ config.formTitle }}</h3>
     <p>{{ config.formSubtitle }}</p>
     <form @submit.prevent="submit">
-      <template v-for="field in config.fields" :key="field.key">
+      <template v-for="section in config.sections" :key="section.key">
+        <fieldset class="resource-field-section">
+          <legend>{{ section.title }}</legend>
+          <template v-for="field in config.fields.filter((item) => item.section === section.key)" :key="field.key">
+            <label :for="`field-${field.key}`">{{ field.label }}<span v-if="!field.required" class="optional"> (opcional)</span></label>
+            <select v-if="field.type === 'select'" :id="`field-${field.key}`" v-model="form[field.key]" :required="field.required" :disabled="field.disabled">
+              <option value="" disabled>{{ field.placeholder ?? 'Selecione' }}</option>
+              <option v-for="option in field.options ?? []" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+            <input
+              v-else
+              :id="`field-${field.key}`"
+              v-model="form[field.key]"
+              :type="field.type ?? 'text'"
+              :required="field.required"
+              :minlength="field.minlength"
+              :maxlength="field.maxlength ?? 255"
+              :autocomplete="field.autocomplete ?? 'off'"
+              :placeholder="field.placeholder"
+              :disabled="field.disabled"
+            />
+          </template>
+        </fieldset>
+      </template>
+      <template v-if="!config.sections" v-for="field in config.fields" :key="field.key">
         <label :for="`field-${field.key}`">{{ field.label }}<span v-if="!field.required" class="optional"> (opcional)</span></label>
+        <select v-if="field.type === 'select'" :id="`field-${field.key}`" v-model="form[field.key]" :required="field.required" :disabled="field.disabled">
+          <option value="" disabled>{{ field.placeholder ?? 'Selecione' }}</option>
+          <option v-for="option in field.options ?? []" :key="option.value" :value="option.value">{{ option.label }}</option>
+        </select>
         <input
+          v-else
           :id="`field-${field.key}`"
           v-model="form[field.key]"
           :type="field.type ?? 'text'"
@@ -177,6 +224,7 @@ onMounted(load)
           :maxlength="field.maxlength ?? 255"
           :autocomplete="field.autocomplete ?? 'off'"
           :placeholder="field.placeholder"
+          :disabled="field.disabled"
         />
       </template>
       <div class="form-actions">
@@ -185,7 +233,7 @@ onMounted(load)
       </div>
     </form>
   </section>
-  <section class="content-card list-card" aria-labelledby="list-title">
+  <section v-if="!isCreateRoute" class="content-card list-card" aria-labelledby="list-title">
     <div class="list-heading"><div><h3 id="list-title">{{ config.listTitle }}</h3><p>{{ config.listSubtitle }}</p></div></div>
     <p v-if="loading" class="empty-state" role="status">Carregando...</p>
     <div v-else-if="error && !rows.length" class="empty-state"><p>Não foi possível carregar a lista.</p><button class="text-button" type="button" @click="load">Tentar novamente</button></div>

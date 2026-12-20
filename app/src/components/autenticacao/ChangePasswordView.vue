@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { getCsrfToken, request, type User } from '../api'
-import BrandMark from './BrandMark.vue'
+import { getCsrfToken, request, type User } from '../../api'
+import BrandMark from '../BrandMark.vue'
 
 const props = defineProps<{ tenantName: string; user: User; busy: boolean }>()
 const emit = defineEmits<{ updated: [user: User]; logout: []; 'session-expired': [] }>()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { inject, onBeforeUnmount, ref } from 'vue'
-import { getCsrfToken, request } from '../api'
-import { appearanceKey, type TenantAppearance } from '../appearance'
+import { getCsrfToken, request } from '../../api'
+import { appearanceKey, type TenantAppearance } from '../../appearance'
 
 const emit = defineEmits<{ 'session-expired': [] }>()
 const injectedAppearance = inject(appearanceKey)

@@ -3,7 +3,7 @@ import { onMounted, provide, ref, watchEffect } from 'vue'
 import App from './App.vue'
 import { request } from './api'
 import { appearanceKey, type TenantAppearance } from './appearance'
-import TenantInvitationView from './components/TenantInvitationView.vue'
+import TenantInvitationView from './components/autenticacao/TenantInvitationView.vue'
 
 defineProps<{ invitation: boolean }>()
 

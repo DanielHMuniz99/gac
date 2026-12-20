@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import MonthCalendar from './MonthCalendar.vue'
+import MonthCalendar from '../MonthCalendar.vue'
 
 const today = new Date()
 const selected = ref(new Date(today.getFullYear(), today.getMonth(), today.getDate()))

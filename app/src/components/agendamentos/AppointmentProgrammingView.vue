@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import MonthCalendar from './MonthCalendar.vue'
+import MonthCalendar from '../MonthCalendar.vue'
 
 defineEmits<{ 'session-expired': [] }>()
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { getCsrfToken, request } from '../api'
-import BrandMark from './BrandMark.vue'
+import { getCsrfToken, request } from '../../api'
+import BrandMark from '../BrandMark.vue'
 
 defineProps<{ tenantName: string }>()
 

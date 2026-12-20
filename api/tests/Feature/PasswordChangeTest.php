@@ -15,7 +15,9 @@ class PasswordChangeTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['role' => 'master', 'is_active' => true]));
         $uid = $this->postJson('/api/therapists', [
-            'name' => 'Terapeuta', 'email' => 't@example.com', 'password' => 'temporary-pass',
+            'name' => 'Terapeuta', 'cpf' => '52998224725', 'cellphone' => '11999999999',
+            'birth_date' => '1990-04-20', 'email' => 't@example.com',
+            'password' => 'temporary-pass', 'role' => 'therapist',
         ])->assertCreated()->json('therapist.uid');
         $this->assertTrue(User::where('uid', $uid)->firstOrFail()->must_change_password);
 

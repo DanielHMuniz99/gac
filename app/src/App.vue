@@ -4,7 +4,7 @@ import { getCsrfToken, request, type User } from './api'
 import { appearanceKey } from './appearance'
 import AppShell from './components/AppShell.vue'
 import BrandMark from './components/BrandMark.vue'
-import ChangePasswordView from './components/ChangePasswordView.vue'
+import ChangePasswordView from './components/autenticacao/ChangePasswordView.vue'
 
 defineProps<{ tenantName: string }>()
 const appearance = inject(appearanceKey)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { User } from '../api'
+import type { User } from '../../api'
 defineProps<{ user: User }>()
 defineEmits<{ 'session-expired': [] }>()
 </script>

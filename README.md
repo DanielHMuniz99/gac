@@ -209,6 +209,19 @@ docker compose exec api php artisan migrate --database=tenant_registry \
 
 ## Cadastro de empresas
 
+Para aplicar novas migrações aos bancos das empresas já provisionadas, execute
+o comando em todos os tenants ativos ou informe um slug para atualizar apenas
+uma empresa:
+
+```bash
+docker compose exec api php artisan tenants:migrate
+docker compose exec api php artisan tenants:migrate mothership
+```
+
+O provisionador já executa as migrações automaticamente ao criar uma empresa
+nova. Migrações do registro central continuam usando a conexão
+`tenant_registry`, documentada acima.
+
 ```bash
 docker compose exec tenant-provisioner \
   php artisan tenants:create "Clínica Exemplo" clinica-exemplo

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getCsrfToken, request } from '../api'
+import { getCsrfToken, request } from '../../api'
 
 const emit = defineEmits<{ 'session-expired': [] }>()
 

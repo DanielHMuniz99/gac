@@ -1,17 +1,18 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import ConsultoryView from './components/ConsultoryView.vue'
-import CareCycleView from './components/CareCycleView.vue'
-import StartAttendanceView from './components/StartAttendanceView.vue'
-import HomeView from './components/HomeView.vue'
-import AnamnesisTemplatesView from './components/AnamnesisTemplatesView.vue'
-import AnamnesisTemplateBuilderView from './components/AnamnesisTemplateBuilderView.vue'
-import AnamnesisTemplatePreviewView from './components/AnamnesisTemplatePreviewView.vue'
-import PatientsView from './components/PatientsView.vue'
+import ConsultoryView from './components/consultorio/ConsultoryView.vue'
+import CareCycleView from './components/ciclos/CareCycleView.vue'
+import StartAttendanceView from './components/atendimentos/StartAttendanceView.vue'
+import HomeView from './components/inicio/HomeView.vue'
+import AnamnesisTemplatesView from './components/modelos-anamnese/AnamnesisTemplatesView.vue'
+import AnamnesisTemplateBuilderView from './components/modelos-anamnese/AnamnesisTemplateBuilderView.vue'
+import AnamnesisTemplatePreviewView from './components/modelos-anamnese/AnamnesisTemplatePreviewView.vue'
+import PatientsView from './components/pacientes/PatientsView.vue'
+import InsurancesView from './components/convenios/InsurancesView.vue'
 import FormTemplate from './templates/FormTemplate.vue'
 import ListTemplate from './templates/ListTemplate.vue'
-import TherapistDetailView from './components/TherapistDetailView.vue'
-import TherapistsView from './components/TherapistsView.vue'
-import AppearanceSettingsView from './components/AppearanceSettingsView.vue'
+import TherapistDetailView from './components/terapeutas/TherapistDetailView.vue'
+import TherapistsView from './components/terapeutas/TherapistsView.vue'
+import AppearanceSettingsView from './components/configuracoes/AppearanceSettingsView.vue'
 import AppointmentsView from './components/agendamentos/AppointmentsView.vue'
 import NewAppointmentView from './components/agendamentos/NewAppointmentView.vue'
 
@@ -25,8 +26,12 @@ export const router = createRouter({
     { path: '/consultorio/iniciar', name: 'start-attendance', component: StartAttendanceView, meta: { breadcrumb: 'Iniciar atendimento' } },
     { path: '/ciclos/:uid([0-9a-f]{32})', name: 'cycle', component: CareCycleView, meta: { breadcrumb: 'Ciclo do paciente' } },
     { path: '/terapeutas', name: 'therapists', component: TherapistsView, meta: { master: true } },
+    { path: '/terapeutas/novo', name: 'therapist-new', component: TherapistsView, meta: { master: true, breadcrumb: 'Novo terapeuta' } },
     { path: '/terapeutas/:uid([0-9a-f]{32})', name: 'therapist', component: TherapistDetailView, meta: { master: true, breadcrumb: 'Detalhes do terapeuta' } },
     { path: '/pacientes', name: 'patients', component: PatientsView, meta: { master: true } },
+    { path: '/pacientes/novo', name: 'patient-new', component: PatientsView, meta: { master: true, breadcrumb: 'Novo paciente' } },
+    { path: '/convenios', name: 'insurances', component: InsurancesView, meta: { master: true, breadcrumb: 'Convênios' } },
+    { path: '/convenios/novo', name: 'insurance-new', component: InsurancesView, meta: { master: true, breadcrumb: 'Novo convênio' } },
     { path: '/configuracoes', name: 'settings', component: AppearanceSettingsView, meta: { master: true, breadcrumb: 'Configurações' } },
     { path: '/modelos-anamnese', name: 'anamnesis-templates', component: AnamnesisTemplatesView, meta: { breadcrumb: 'Modelos de anamnese' } },
     { path: '/modelos-anamnese/novo', name: 'anamnesis-template-new', component: AnamnesisTemplateBuilderView, meta: { breadcrumb: 'Novo modelo' } },
