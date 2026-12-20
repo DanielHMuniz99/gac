@@ -12,8 +12,8 @@ import ListTemplate from './templates/ListTemplate.vue'
 import TherapistDetailView from './components/TherapistDetailView.vue'
 import TherapistsView from './components/TherapistsView.vue'
 import AppearanceSettingsView from './components/AppearanceSettingsView.vue'
-import AppointmentsView from './components/AppointmentsView.vue'
-import NewAppointmentView from './components/NewAppointmentView.vue'
+import AppointmentsView from './components/agendamentos/AppointmentsView.vue'
+import NewAppointmentView from './components/agendamentos/NewAppointmentView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
