@@ -23,7 +23,6 @@ const selectedLabel = computed(() => {
 <template>
   <header class="section-heading agenda-heading">
     <div>
-      <span class="section-label">CONSULTÓRIO / AGENDA</span>
       <h2>Agendamentos<span class="heading-dot">.</span></h2>
       <p class="subtitle">Organize seus compromissos e acompanhe os atendimentos.</p>
     </div>

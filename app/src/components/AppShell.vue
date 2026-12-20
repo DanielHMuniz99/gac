@@ -2,6 +2,7 @@
 import { watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { User } from '../api'
+import BreadcrumbNav from './BreadcrumbNav.vue'
 import SideMenu from './SideMenu.vue'
 
 const props = defineProps<{ tenantName: string; user: User; busy: boolean; error: string }>()
@@ -25,6 +26,7 @@ watchEffect(() => {
       </header>
       <div class="workspace-content">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <BreadcrumbNav v-if="!route.meta.master || user.role === 'master'" />
         <RouterView v-slot="{ Component }">
           <component
             :is="Component"

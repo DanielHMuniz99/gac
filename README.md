@@ -111,6 +111,10 @@ dados nem verifica disponibilidade ou regras. O formulário detalhado de
 programação de atendimentos depende de uma referência adicional. Agendamentos,
 filtros e demais ações ainda não estão integrados ao backend.
 
+O caminho de navegação das telas da empresa é gerado automaticamente pela URL.
+Para personalizar o nome de uma rota, use `meta.breadcrumb` no roteador; para
+segmentos sem rota própria, o caminho aparece sem link.
+
 ## Auditoria opcional com MongoDB
 
 O MySQL continua responsável pelos dados de cada empresa. Opcionalmente, um
