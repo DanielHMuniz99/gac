@@ -8,6 +8,7 @@ import AnamnesisTemplateBuilderView from './components/modelos-anamnese/Anamnesi
 import AnamnesisTemplatePreviewView from './components/modelos-anamnese/AnamnesisTemplatePreviewView.vue'
 import PatientsView from './components/pacientes/PatientsView.vue'
 import InsurancesView from './components/convenios/InsurancesView.vue'
+import ServicesView from './components/servicos/ServicesView.vue'
 import FormTemplate from './templates/FormTemplate.vue'
 import ListTemplate from './templates/ListTemplate.vue'
 import TherapistDetailView from './components/terapeutas/TherapistDetailView.vue'
@@ -32,6 +33,8 @@ export const router = createRouter({
     { path: '/pacientes/novo', name: 'patient-new', component: PatientsView, meta: { master: true, breadcrumb: 'Novo paciente' } },
     { path: '/convenios', name: 'insurances', component: InsurancesView, meta: { master: true, breadcrumb: 'Convênios' } },
     { path: '/convenios/novo', name: 'insurance-new', component: InsurancesView, meta: { master: true, breadcrumb: 'Novo convênio' } },
+    { path: '/servicos', name: 'services', component: ServicesView, meta: { master: true, breadcrumb: 'Serviços' } },
+    { path: '/servicos/novo', name: 'service-new', component: ServicesView, meta: { master: true, breadcrumb: 'Novo serviço' } },
     { path: '/configuracoes', name: 'settings', component: AppearanceSettingsView, meta: { master: true, breadcrumb: 'Configurações' } },
     { path: '/modelos-anamnese', name: 'anamnesis-templates', component: AnamnesisTemplatesView, meta: { breadcrumb: 'Modelos de anamnese' } },
     { path: '/modelos-anamnese/novo', name: 'anamnesis-template-new', component: AnamnesisTemplateBuilderView, meta: { breadcrumb: 'Novo modelo' } },

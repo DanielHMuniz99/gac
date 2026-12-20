@@ -6,10 +6,12 @@ import { getCsrfToken, request } from '../api'
 export interface Field {
   key: string
   label: string
-  type?: 'text' | 'email' | 'password' | 'date' | 'tel' | 'select'
+  type?: 'text' | 'email' | 'password' | 'date' | 'tel' | 'select' | 'number'
   placeholder?: string
   required?: boolean
   minlength?: number
+  min?: number
+  step?: string
   maxlength?: number
   autocomplete?: string
   section?: string
@@ -27,7 +29,7 @@ export interface FieldSection {
 export interface Column {
   key: string
   label: string
-  format?: 'text' | 'date' | 'status'
+  format?: 'text' | 'date' | 'status' | 'duration' | 'currency'
   map?: Record<string, string>
 }
 
@@ -93,6 +95,8 @@ function display(row: Row, column: Column) {
   const value = row[column.key]
   if (column.format === 'status') return value ? 'Ativo' : 'Inativo'
   if (value === null || value === '') return '—'
+  if (column.format === 'duration') return `${value} min`
+  if (column.format === 'currency') return Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
   if (column.map) return column.map[String(value)] ?? String(value)
   if (column.format === 'date') return String(value).split('-').reverse().join('/')
   return String(value)
@@ -122,7 +126,8 @@ async function submit() {
   try {
     const body = Object.fromEntries(
       props.config.fields.filter((field) => field.submit !== false).map((field) => {
-        const value = field.type === 'password' ? form.value[field.key] ?? '' : (form.value[field.key] ?? '').trim()
+        const rawValue = form.value[field.key] ?? ''
+        const value = field.type === 'password' ? String(rawValue) : String(rawValue).trim()
         return [field.key, value === '' && !field.required ? null : value]
       }),
     )
@@ -200,6 +205,8 @@ onMounted(load)
               :type="field.type ?? 'text'"
               :required="field.required"
               :minlength="field.minlength"
+              :min="field.min"
+              :step="field.step"
               :maxlength="field.maxlength ?? 255"
               :autocomplete="field.autocomplete ?? 'off'"
               :placeholder="field.placeholder"
@@ -221,6 +228,8 @@ onMounted(load)
           :type="field.type ?? 'text'"
           :required="field.required"
           :minlength="field.minlength"
+          :min="field.min"
+          :step="field.step"
           :maxlength="field.maxlength ?? 255"
           :autocomplete="field.autocomplete ?? 'off'"
           :placeholder="field.placeholder"

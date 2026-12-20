@@ -17,16 +17,12 @@ const visibility = ref('publico')
 const eventDate = ref('')
 const eventTime = ref('')
 const selectedDate = ref(new Date())
-const showNewService = ref(false)
-const serviceName = ref('')
-const serviceDuration = ref('')
-const servicePrice = ref('')
-const saveService = ref(false)
 const comments = ref([{ id: 0, text: '' }])
 let nextCommentId = 1
 interface Patient { uid: string; name: string; birth_date: string; guardian_name: string | null; phone: string | null; email: string | null }
 interface Therapist { uid: string; name: string; email: string; role: 'therapist' | 'master'; is_active: boolean }
 interface Insurance { uid: string; name: string; description: string | null; is_active: boolean }
+interface Service { uid: string; name: string; duration_minutes: number; price: string | null; is_active: boolean }
 const patients = ref<Patient[]>([])
 const selectedPatientUid = ref('')
 const patientsLoading = ref(false)
@@ -39,6 +35,10 @@ const insurances = ref<Insurance[]>([])
 const selectedInsuranceUid = ref('')
 const insurancesLoading = ref(false)
 const insurancesError = ref('')
+const services = ref<Service[]>([])
+const selectedServiceUid = ref('')
+const servicesLoading = ref(false)
+const servicesError = ref('')
 const showNewPatient = ref(false)
 const patientSaving = ref(false)
 const patientError = ref('')
@@ -48,6 +48,7 @@ const selectedMode = computed(() => modes.find((item) => item.id === mode.value)
 const selectedPatientName = computed(() => patients.value.find((patient) => patient.uid === selectedPatientUid.value)?.name ?? 'Não selecionado')
 const selectedTherapistName = computed(() => therapists.value.find((therapist) => therapist.uid === selectedTherapistUid.value)?.name ?? 'Ainda não definido')
 const selectedInsuranceName = computed(() => insurances.value.find((insurance) => insurance.uid === selectedInsuranceUid.value)?.name ?? 'Particular / sem convênio')
+const selectedService = computed(() => services.value.find((service) => service.uid === selectedServiceUid.value))
 const summaryDate = computed(() => mode.value === 'event'
   ? (!eventDate.value && !eventTime.value
       ? 'Aguardando escolha'
@@ -105,6 +106,23 @@ async function loadInsurances() {
   }
 }
 
+async function loadServices() {
+  servicesLoading.value = true
+  servicesError.value = ''
+  try {
+    const response = await request('/api/services')
+    if (response.status === 401) { emit('session-expired'); return }
+    if (response.status === 403) throw new Error('Você não tem permissão para listar serviços.')
+    if (!response.ok) throw new Error('Não foi possível carregar os serviços.')
+    const data: { services: Service[] } = await response.json()
+    services.value = data.services
+  } catch (cause) {
+    servicesError.value = cause instanceof Error ? cause.message : 'Não foi possível carregar os serviços.'
+  } finally {
+    servicesLoading.value = false
+  }
+}
+
 function closeNewPatient() {
   showNewPatient.value = false
   patientError.value = ''
@@ -156,15 +174,8 @@ onMounted(() => {
   void loadPatients()
   void loadTherapists()
   void loadInsurances()
+  void loadServices()
 })
-
-function cancelNewService() {
-  showNewService.value = false
-  serviceName.value = ''
-  serviceDuration.value = ''
-  servicePrice.value = ''
-  saveService.value = false
-}
 </script>
 
 <template>
@@ -261,41 +272,17 @@ function cancelNewService() {
           <p v-if="mode === 'event'" class="field-help">A seleção de profissionais adicionais estará disponível após a integração.</p>
 
           <template v-if="mode === 'service'">
-            <label for="appointment-procedure">Procedimento do convênio</label>
-            <select id="appointment-procedure" disabled>
-              <option>Seleção disponível após integração</option>
-            </select>
-            <p class="field-help">Os procedimentos dependerão do convênio e do profissional selecionados.</p>
-            <button type="button" class="secondary-button inline-action" disabled>+ Cadastrar guia</button>
-
             <div class="field-heading">
               <label for="appointment-service">Serviço</label>
-              <button type="button" class="secondary-button" :aria-expanded="showNewService" @click="showNewService = !showNewService">
-                {{ showNewService ? 'Fechar' : '+ Novo serviço' }}
-              </button>
+              <RouterLink to="/servicos/novo" class="secondary-button">+ Novo serviço</RouterLink>
             </div>
-            <select id="appointment-service" disabled>
-              <option>Seleção disponível após integração</option>
+            <p v-if="servicesError" class="error" role="alert">{{ servicesError }} <button type="button" class="text-button" @click="loadServices">Tentar novamente</button></p>
+            <select id="appointment-service" v-model="selectedServiceUid" :disabled="servicesLoading || Boolean(servicesError)">
+              <option value="">{{ servicesLoading ? 'Carregando serviços...' : services.length ? 'Selecione um serviço' : 'Nenhum serviço cadastrado' }}</option>
+              <option v-for="service in services" :key="service.uid" :value="service.uid" :disabled="!service.is_active">
+                {{ service.name }} · {{ service.duration_minutes }} min{{ service.price ? ` · ${Number(service.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` : '' }}{{ service.is_active ? '' : ' (inativo)' }}
+              </option>
             </select>
-
-            <div v-if="showNewService" class="new-service">
-              <h3>Novo serviço</h3>
-              <label for="service-name">Nome do serviço</label>
-              <input id="service-name" v-model="serviceName" type="text" />
-              <div class="field-grid">
-                <div>
-                  <label for="service-duration">Duração (minutos)</label>
-                  <input id="service-duration" v-model="serviceDuration" type="number" min="1" />
-                </div>
-                <div>
-                  <label for="service-price">Preço <span class="optional">(opcional)</span></label>
-                  <input id="service-price" v-model="servicePrice" type="text" inputmode="decimal" placeholder="0,00" />
-                </div>
-              </div>
-              <label class="checkbox-label"><input v-model="saveService" type="checkbox" /> Salvar serviço para uso futuro</label>
-              <p class="field-help">Nesta prévia, o serviço não será cadastrado.</p>
-              <button type="button" class="secondary-button inline-action" @click="cancelNewService">Cancelar novo serviço</button>
-            </div>
 
             <div class="calendar-section">
               <div class="calendar-title">
@@ -348,7 +335,8 @@ function cancelNewService() {
           <div><dt>Paciente</dt><dd>{{ mode === 'event' ? 'Não se aplica' : selectedPatientName }}</dd></div>
           <div><dt>Profissional</dt><dd>{{ mode === 'event' && !selectedTherapistUid ? 'Ainda não definido' : selectedTherapistName }}</dd></div>
           <div v-if="mode === 'service'"><dt>Convênio</dt><dd>{{ selectedInsuranceName }}</dd></div>
-          <div><dt>{{ mode === 'event' ? 'Evento' : 'Serviço' }}</dt><dd>{{ mode === 'event' ? eventName || 'Aguardando nome' : (showNewService && serviceName) || 'Aguardando seleção' }}</dd></div>
+          <div><dt>{{ mode === 'event' ? 'Evento' : 'Serviço' }}</dt><dd>{{ mode === 'event' ? eventName || 'Aguardando nome' : selectedService?.name || 'Aguardando seleção' }}</dd></div>
+          <div v-if="mode === 'service' && selectedService"><dt>Duração</dt><dd>{{ selectedService.duration_minutes }} min</dd></div>
           <div><dt>Data e hora</dt><dd>{{ summaryDate }}</dd></div>
         </dl>
       </section>
@@ -424,7 +412,6 @@ function cancelNewService() {
 .visibility-option { display: flex !important; align-items: flex-start; gap: 10px; padding: 14px; margin: 0 !important; border: 1px solid var(--tenant-border, #dce5de); border-radius: 8px; }
 .visibility-option input, .checkbox-label input { width: auto; height: auto; margin: 3px 0 0; }
 .visibility-option small { display: block; margin-top: 5px; font-weight: 400; line-height: 1.5; }
-.new-service { margin-top: 16px; padding: 18px; border: 1px solid var(--tenant-border, #dce5de); border-radius: 10px; }
 .checkbox-label { display: flex !important; align-items: flex-start; gap: 8px; }
 .calendar-section { margin-top: 28px; }
 .calendar-title { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }

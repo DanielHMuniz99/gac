@@ -17,6 +17,7 @@ defineEmits<{ logout: [] }>()
       <RouterLink v-if="user.role === 'master'" to="/terapeutas" class="nav-item" active-class="active"><span aria-hidden="true">♧</span> Terapeutas</RouterLink>
       <RouterLink v-if="user.role === 'master'" to="/pacientes" class="nav-item" active-class="active"><span aria-hidden="true">☺</span> Pacientes</RouterLink>
       <RouterLink v-if="user.role === 'master'" to="/convenios" class="nav-item" active-class="active"><span aria-hidden="true">▣</span> Convênios</RouterLink>
+      <RouterLink v-if="user.role === 'master'" to="/servicos" class="nav-item" active-class="active"><span aria-hidden="true">◉</span> Serviços</RouterLink>
       <RouterLink to="/modelos-anamnese" class="nav-item" active-class="active"><span aria-hidden="true">☰</span> Modelos de anamnese</RouterLink>
       <RouterLink v-if="user.role === 'master'" to="/configuracoes" class="nav-item" active-class="active"><span aria-hidden="true">⚙</span> Configurações</RouterLink>
     </nav>

@@ -7,6 +7,7 @@ use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\PatientController;
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\SessionController;
+use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\TenantAppearanceController;
 use App\Http\Controllers\TenantInvitationController;
 use App\Http\Controllers\TherapistController;
@@ -47,6 +48,7 @@ Route::prefix('api')->middleware(AuditRequest::class)->group(function (): void {
             Route::post('/anamnesis-templates', [AnamnesisTemplateController::class, 'store']);
             Route::get('/patients', [PatientController::class, 'index']);
             Route::get('/insurances', [InsuranceController::class, 'index']);
+            Route::get('/services', [ServiceController::class, 'index']);
             Route::post('/patients/{uid}/cycle', [CareCycleController::class, 'start'])->where('uid', '[0-9a-f]{32}');
             Route::get('/cycles/{uid}', [CareCycleController::class, 'show'])->where('uid', '[0-9a-f]{32}');
             Route::get('/anamnesis-templates/{uid}', [AnamnesisTemplateController::class, 'show'])->where('uid', '[0-9a-f]{32}');
@@ -58,6 +60,7 @@ Route::prefix('api')->middleware(AuditRequest::class)->group(function (): void {
             Route::get('/therapists/{uid}', [TherapistController::class, 'show'])->where('uid', '[0-9a-f]{32}');
             Route::post('/patients', [PatientController::class, 'store']);
             Route::post('/insurances', [InsuranceController::class, 'store']);
+            Route::post('/services', [ServiceController::class, 'store']);
         });
     });
 });
