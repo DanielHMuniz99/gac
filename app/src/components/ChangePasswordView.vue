@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { getCsrfToken, request, type User } from '../api'
+import BrandMark from './BrandMark.vue'
 
-const props = defineProps<{ user: User; busy: boolean }>()
+const props = defineProps<{ tenantName: string; user: User; busy: boolean }>()
 const emit = defineEmits<{ updated: [user: User]; logout: []; 'session-expired': [] }>()
 
 const currentPassword = ref('')
@@ -51,7 +52,7 @@ async function submit() {
 <template>
   <main class="password-page">
     <section class="password-card">
-      <div class="mobile-brand" style="display: flex"><span class="brand-mark" aria-hidden="true">✳</span> GACC<span class="brand-dot">.</span></div>
+      <div class="mobile-brand" style="display: flex"><BrandMark /><span>{{ tenantName }}<span class="brand-dot">.</span></span></div>
       <span class="section-label">PRIMEIRO ACESSO</span>
       <h2>Crie sua nova senha<span class="heading-dot">.</span></h2>
       <p class="subtitle">Olá, {{ props.user.name }}. Por segurança, defina uma senha pessoal antes de continuar.</p>

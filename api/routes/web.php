@@ -6,8 +6,10 @@ use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\PatientController;
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\SessionController;
+use App\Http\Controllers\TenantAppearanceController;
 use App\Http\Controllers\TenantInvitationController;
 use App\Http\Controllers\TherapistController;
+use App\Http\Middleware\AuditRequest;
 use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsureMaster;
 use App\Http\Middleware\EnsurePasswordChanged;
@@ -19,7 +21,7 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-Route::prefix('api')->group(function (): void {
+Route::prefix('api')->middleware(AuditRequest::class)->group(function (): void {
     Route::get('/csrf-token', [SessionController::class, 'csrf']);
     Route::prefix('platform')->middleware(EnsurePlatformAdminHost::class)->group(function (): void {
         Route::get('/session', [PlatformAdminController::class, 'session']);
@@ -32,6 +34,8 @@ Route::prefix('api')->group(function (): void {
         });
     });
     Route::middleware(EnsureTenantHost::class)->group(function (): void {
+        Route::get('/tenant', [SessionController::class, 'tenant']);
+        Route::get('/tenant/logo', [TenantAppearanceController::class, 'logo']);
         Route::get('/session', [SessionController::class, 'show']);
         Route::post('/session', [SessionController::class, 'store'])->middleware('throttle:5,1');
         Route::delete('/session', [SessionController::class, 'destroy']);
@@ -46,6 +50,7 @@ Route::prefix('api')->group(function (): void {
             Route::get('/anamnesis-templates/{uid}', [AnamnesisTemplateController::class, 'show'])->where('uid', '[0-9a-f]{32}');
         });
         Route::middleware([EnsureMaster::class, EnsurePasswordChanged::class])->group(function (): void {
+            Route::post('/settings/appearance', [TenantAppearanceController::class, 'update']);
             Route::get('/therapists', [TherapistController::class, 'index']);
             Route::post('/therapists', [TherapistController::class, 'store']);
             Route::get('/therapists/{uid}', [TherapistController::class, 'show'])->where('uid', '[0-9a-f]{32}');

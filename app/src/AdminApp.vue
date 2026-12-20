@@ -200,7 +200,7 @@ onMounted(loadSession)
 <template>
   <main class="admin-page">
     <header class="admin-header">
-      <a class="admin-brand" href="/">GACC<span>.</span><small>ADMINISTRAÇÃO DA PLATAFORMA</small></a>
+      <a class="admin-brand" href="/">Plataforma<span>.</span><small>ADMINISTRAÇÃO DA PLATAFORMA</small></a>
       <button v-if="admin" class="secondary-button" type="button" :disabled="busy" @click="logout">Sair</button>
     </header>
 

@@ -1,14 +1,14 @@
 import { createApp } from 'vue'
 import './style.css'
-import App from './App.vue'
 import { router } from './router'
 import AdminApp from './AdminApp.vue'
-import TenantInvitationView from './components/TenantInvitationView.vue'
+import TenantApp from './TenantApp.vue'
 
-const app = window.location.hostname.toLowerCase().startsWith('admin.')
-  ? createApp(AdminApp)
-  : window.location.pathname === '/primeiro-acesso'
-    ? createApp(TenantInvitationView)
-    : createApp(App).use(router)
+const isAdmin = window.location.hostname.toLowerCase().startsWith('admin.')
+const isInvitation = window.location.pathname === '/primeiro-acesso'
+const app = isAdmin ? createApp(AdminApp) : createApp(TenantApp, { invitation: isInvitation })
+
+if (isAdmin) document.title = 'Administração da plataforma'
+else if (!isInvitation) app.use(router)
 
 app.mount('#app')

@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\ResolveTenant;
+use App\Jobs\RecordAuditEvent;
 use App\Models\Tenant;
+use App\Models\TenantAppearance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use PDO;
 use Tests\TestCase;
 
@@ -190,6 +193,72 @@ class TenantResolutionTest extends TestCase
             });
 
             $this->assertSame($slug, $response->getContent());
+        }
+    }
+
+    public function test_tenant_name_is_public_and_isolated_by_host(): void
+    {
+        config(['database.connections.mysql.driver' => 'sqlite']);
+
+        foreach (['clinica-a' => 'Clínica A', 'clinica-b' => 'Clínica B'] as $slug => $name) {
+            $path = tempnam(sys_get_temp_dir(), 'tenant-name-');
+            $this->tenantDatabaseFiles[] = $path;
+            Tenant::create([
+                'name' => $name,
+                'slug' => $slug,
+                'database_name' => $path,
+                'database_username' => 'unused',
+                'database_password' => 'unused',
+                'is_active' => true,
+            ]);
+        }
+
+        TenantAppearance::create([
+            'tenant_id' => Tenant::query()->where('slug', 'clinica-a')->firstOrFail()->id,
+            'primary_color' => '#123456',
+        ]);
+
+        foreach (['clinica-a' => 'Clínica A', 'clinica-b' => 'Clínica B'] as $slug => $name) {
+            $this->getJson("https://{$slug}.platform.test/api/tenant")
+                ->assertOk()
+                ->assertExactJson(['name' => $name, 'appearance' => [
+                    'browser_title' => null,
+                    'primary_color' => $slug === 'clinica-a' ? '#123456' : null,
+                    'login_message' => null,
+                    'logo_url' => null,
+                ]])
+                ->assertHeader('Cache-Control', 'no-store, private');
+        }
+
+        $this->getJson('https://admin.platform.test/api/tenant')->assertNotFound();
+        $this->getJson('https://unknown.platform.test/api/tenant')->assertNotFound();
+    }
+
+    public function test_audit_events_keep_the_resolved_tenant_for_each_host(): void
+    {
+        config(['database.connections.mysql.driver' => 'sqlite', 'audit.enabled' => true]);
+        Queue::fake();
+        $tenants = [];
+
+        foreach (['clinica-a', 'clinica-b'] as $slug) {
+            $path = tempnam(sys_get_temp_dir(), 'tenant-audit-');
+            $this->tenantDatabaseFiles[] = $path;
+            $pdo = new PDO('sqlite:'.$path);
+            $pdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password TEXT, is_active INTEGER)');
+            $pdo = null;
+            $tenants[$slug] = Tenant::create([
+                'name' => $slug, 'slug' => $slug, 'database_name' => $path,
+                'database_username' => 'unused', 'database_password' => 'unused', 'is_active' => true,
+            ]);
+        }
+
+        foreach ($tenants as $slug => $tenant) {
+            $this->postJson("https://{$slug}.platform.test/api/session", [
+                'email' => 'unknown@example.test', 'password' => 'secret',
+            ])->assertUnprocessable();
+            Queue::assertPushed(RecordAuditEvent::class, fn (RecordAuditEvent $job): bool => $job->event['tenant_id'] === $tenant->id
+                && $job->event['route'] === 'api/session'
+                && $job->event['status'] === 422);
         }
     }
 }

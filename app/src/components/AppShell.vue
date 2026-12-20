@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { User } from '../api'
 import SideMenu from './SideMenu.vue'
 
-const props = defineProps<{ user: User; busy: boolean; error: string }>()
+const props = defineProps<{ tenantName: string; user: User; busy: boolean; error: string }>()
 defineEmits<{ logout: []; 'session-expired': [] }>()
 
 const route = useRoute()
@@ -17,7 +17,7 @@ watchEffect(() => {
 
 <template>
   <div class="workspace">
-    <SideMenu :user="user" :busy="busy" @logout="$emit('logout')" />
+    <SideMenu :tenant-name="tenantName" :user="user" :busy="busy" @logout="$emit('logout')" />
     <main class="workspace-main">
       <header class="workspace-header">
         <span>PLATAFORMA DE CUIDADO</span>

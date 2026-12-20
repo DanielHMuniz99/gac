@@ -11,17 +11,23 @@ import FormTemplate from './templates/FormTemplate.vue'
 import ListTemplate from './templates/ListTemplate.vue'
 import TherapistDetailView from './components/TherapistDetailView.vue'
 import TherapistsView from './components/TherapistsView.vue'
+import AppearanceSettingsView from './components/AppearanceSettingsView.vue'
+import AppointmentsView from './components/AppointmentsView.vue'
+import NewAppointmentView from './components/NewAppointmentView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: HomeView },
     { path: '/consultorio', name: 'consultory', component: ConsultoryView },
+    { path: '/agendamentos', name: 'appointments', component: AppointmentsView },
+    { path: '/agendamentos/novo', name: 'appointment-new', component: NewAppointmentView },
     { path: '/consultorio/iniciar', name: 'start-attendance', component: StartAttendanceView },
     { path: '/ciclos/:uid([0-9a-f]{32})', name: 'cycle', component: CareCycleView },
     { path: '/terapeutas', name: 'therapists', component: TherapistsView, meta: { master: true } },
     { path: '/terapeutas/:uid([0-9a-f]{32})', name: 'therapist', component: TherapistDetailView, meta: { master: true } },
     { path: '/pacientes', name: 'patients', component: PatientsView, meta: { master: true } },
+    { path: '/configuracoes', name: 'settings', component: AppearanceSettingsView, meta: { master: true } },
     { path: '/modelos-anamnese', name: 'anamnesis-templates', component: AnamnesisTemplatesView },
     { path: '/modelos-anamnese/novo', name: 'anamnesis-template-new', component: AnamnesisTemplateBuilderView },
     { path: '/modelos-anamnese/:uid([0-9a-f]{32})', name: 'anamnesis-template', component: AnamnesisTemplatePreviewView },

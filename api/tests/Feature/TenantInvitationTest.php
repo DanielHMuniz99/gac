@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\TenantMasterInvitation;
 use App\Models\TenantInvitation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -10,6 +11,14 @@ use Tests\TestCase;
 class TenantInvitationTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_invitation_uses_the_tenant_name_in_its_subject_and_body(): void
+    {
+        $mail = new TenantMasterInvitation('Pessoa', 'https://example.test', 'Clínica Exemplo');
+
+        $mail->assertHasSubject('Convite para acessar Clínica Exemplo');
+        $mail->assertSeeInHtml('Clínica Exemplo');
+    }
 
     public function test_invitation_can_be_used_once_to_set_the_master_password(): void
     {

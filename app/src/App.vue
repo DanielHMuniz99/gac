@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { inject, onMounted, ref } from 'vue'
 import { getCsrfToken, request, type User } from './api'
+import { appearanceKey } from './appearance'
 import AppShell from './components/AppShell.vue'
+import BrandMark from './components/BrandMark.vue'
 import ChangePasswordView from './components/ChangePasswordView.vue'
+
+defineProps<{ tenantName: string }>()
+const appearance = inject(appearanceKey)
 
 const email = ref('')
 const password = ref('')
@@ -73,29 +78,29 @@ onMounted(loadSession)
 </script>
 
 <template>
-  <ChangePasswordView v-if="!loading && user?.must_change_password" :user="user" :busy="busy" @updated="user = $event" @logout="logout" @session-expired="loadSession" />
-  <AppShell v-else-if="!loading && user" :user="user" :busy="busy" :error="error" @logout="logout" @session-expired="loadSession" />
+  <ChangePasswordView v-if="!loading && user?.must_change_password" :tenant-name="tenantName" :user="user" :busy="busy" @updated="user = $event" @logout="logout" @session-expired="loadSession" />
+  <AppShell v-else-if="!loading && user" :tenant-name="tenantName" :user="user" :busy="busy" :error="error" @logout="logout" @session-expired="loadSession" />
   <div v-else-if="loading" class="boot-screen" role="status"><span class="sr-only">Verificando sessão...</span></div>
   <main v-else class="page">
     <section class="intro" aria-label="Apresentação">
-      <a class="brand" href="/" aria-label="GACC, início">
-        <span class="brand-mark" aria-hidden="true">✳</span>
-        <span>GACC<span class="brand-dot">.</span></span>
+      <a class="brand" href="/" :aria-label="`${tenantName}, início`">
+        <BrandMark />
+        <span>{{ tenantName }}<span class="brand-dot">.</span></span>
       </a>
       <div class="intro-content">
         <span class="eyebrow"><span class="eyebrow-dot"></span> CUIDADO EM CADA ETAPA</span>
         <h1>Mais cuidado.<br /><em>Mais conexão.</em></h1>
-        <p>Um espaço para acompanhar jornadas, organizar informações e cuidar do que realmente importa.</p>
+        <p>{{ appearance?.login_message || 'Um espaço para acompanhar jornadas, organizar informações e cuidar do que realmente importa.' }}</p>
         <div class="intro-line"></div>
         <span class="intro-note">FEITO PARA QUEM CUIDA DE PESSOAS</span>
       </div>
-      <div class="intro-footer">GACC <span>•</span> Plataforma de cuidado</div>
+      <div class="intro-footer">{{ tenantName }} <span>•</span> Plataforma de cuidado</div>
       <div class="decoration decoration-one" aria-hidden="true"></div>
       <div class="decoration decoration-two" aria-hidden="true"></div>
     </section>
 
     <section class="login-panel">
-      <div class="mobile-brand"><span class="brand-mark" aria-hidden="true">✳</span> GACC<span class="brand-dot">.</span></div>
+      <div class="mobile-brand"><BrandMark /><span>{{ tenantName }}<span class="brand-dot">.</span></span></div>
       <div class="form-wrap">
         <span class="section-label">ÁREA DE ACESSO</span>
         <h2>Boas-vindas de volta<span class="heading-dot">.</span></h2>
@@ -115,7 +120,7 @@ onMounted(loadSession)
         </form>
         <div class="access-note"><span class="lock" aria-hidden="true">⌁</span><p>Acesso restrito a usuários autorizados.<br />Precisa de acesso? Entre em contato com o administrador.</p></div>
       </div>
-      <div class="panel-footer">Cuidado começa com conexão. <span>GACC © {{ new Date().getFullYear() }}</span></div>
+      <div class="panel-footer">Cuidado começa com conexão. <span>{{ tenantName }} © {{ new Date().getFullYear() }}</span></div>
     </section>
   </main>
 </template>

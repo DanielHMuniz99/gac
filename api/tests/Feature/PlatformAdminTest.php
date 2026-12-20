@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\ProvisionTenant;
+use App\Jobs\RecordAuditEvent;
 use App\Models\PlatformAdmin;
 use App\Models\Tenant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -72,5 +73,26 @@ class PlatformAdminTest extends TestCase
             'password' => 'irrelevant',
         ])
             ->assertNotFound();
+    }
+
+    public function test_platform_actions_record_the_administrator_and_target_tenant(): void
+    {
+        config(['audit.enabled' => true]);
+        Queue::fake();
+        $admin = PlatformAdmin::create([
+            'name' => 'Admin', 'email' => 'owner@example.test', 'password' => 'a-strong-password',
+        ]);
+        $this->postJson('http://admin.platform.test/api/platform/session', [
+            'email' => 'owner@example.test', 'password' => 'a-strong-password',
+        ])->assertOk();
+        $response = $this->postJson('http://admin.platform.test/api/platform/tenants', [
+            'name' => 'Empresa', 'slug' => 'empresa', 'master_name' => 'Master', 'master_email' => 'master@example.test',
+        ])->assertAccepted();
+
+        Queue::assertPushed(RecordAuditEvent::class, fn (RecordAuditEvent $job): bool => $job->event['scope'] === 'platform'
+            && $job->event['actor_type'] === 'platform_admin'
+            && $job->event['actor_id'] === $admin->id
+            && $job->event['target_tenant_id'] === $response->json('tenant.id')
+            && $job->event['route'] === 'api/platform/tenants');
     }
 }

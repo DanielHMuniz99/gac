@@ -13,23 +13,29 @@ class TenantMasterInvitation extends Mailable implements ShouldBeEncrypted, Shou
 {
     use Queueable;
 
+    public ?string $tenantName = null;
+
     public function __construct(
         public string $name,
         public string $url,
+        ?string $tenantName = null,
     ) {
+        $this->tenantName = $tenantName;
         $this->onConnection(config('queue.welcome_mail_connection'));
     }
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Convite para acessar sua empresa no GACC');
+        return new Envelope(subject: $this->tenantName
+            ? "Convite para acessar {$this->tenantName}"
+            : 'Convite para acessar sua empresa');
     }
 
     public function content(): Content
     {
         return new Content(
             view: 'mail.tenant-master-invitation',
-            with: ['name' => $this->name, 'url' => $this->url],
+            with: ['name' => $this->name, 'url' => $this->url, 'tenantName' => $this->tenantName],
         );
     }
 }

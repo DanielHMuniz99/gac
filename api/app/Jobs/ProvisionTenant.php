@@ -118,6 +118,7 @@ class ProvisionTenant implements ShouldBeEncrypted, ShouldQueue
                 new TenantMasterInvitation(
                     name: $tenant->provisioning_master_name,
                     url: $this->invitationUrl($tenant, $token),
+                    tenantName: $tenant->name,
                 ),
             );
 

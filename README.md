@@ -94,12 +94,81 @@ docker compose up -d
 ```
 
 O banco e os dados do RabbitMQ ficam em volumes Docker e são preservados ao
-parar os serviços. **Atenção:** o comando abaixo também apaga esses volumes e
-os dados armazenados neles:
+parar os serviços. O mesmo vale para o volume do MongoDB, quando utilizado.
+**Atenção:** o comando abaixo também apaga esses volumes e os dados armazenados
+neles:
 
 ```bash
 docker compose down -v
 ```
+
+## Prévia de agendamentos
+
+A opção **Agendamentos** no menu apresenta uma prévia da agenda e das
+visualizações de relatório, meus agendamentos e lixeira. O calendário permite
+navegar entre datas. A tela de novo agendamento também é uma prévia: não salva
+dados nem verifica disponibilidade ou regras. O formulário detalhado de
+programação de atendimentos depende de uma referência adicional. Agendamentos,
+filtros e demais ações ainda não estão integrados ao backend.
+
+## Auditoria opcional com MongoDB
+
+O MySQL continua responsável pelos dados de cada empresa. Opcionalmente, um
+MongoDB central guarda eventos de auditoria em `platform_audit.audit_events`.
+São registradas requisições de alteração (`POST`, `PUT`, `PATCH` e `DELETE`) à
+API, inclusive tentativas de login: data, empresa, identificador e tipo do
+usuário, rota, método, resultado e identificador do recurso quando disponível.
+O corpo da requisição, senhas, e-mails, tokens e conteúdo clínico não são
+armazenados. Leituras, ações de linha de comando e etapas internas dos workers
+não são auditadas. IDs de usuários e recursos ainda são dados vinculáveis e
+devem ter acesso restrito.
+
+A auditoria é **desligada por padrão**: o perfil `audit` do Compose mantém o
+MongoDB e seu worker desligados, economizando memória. Os logs normais do
+Laravel continuam funcionando. Para ativá-la localmente:
+
+1. Com os serviços em execução, edite `api/.env` e defina `AUDIT_ENABLED=true`.
+   Opcionalmente, configure `AUDIT_MONGODB_URI` e `AUDIT_MONGODB_DATABASE`;
+   os padrões para Compose são `mongodb://mongodb:27017` e `platform_audit`.
+2. Na primeira atualização de uma instalação existente, pare os processos PHP
+   antes de atualizar o volume de dependências compartilhado. Depois construa
+   as imagens, instale as dependências e inicie os serviços com o perfil:
+
+   ```bash
+   docker compose --profile audit stop api queue-worker tenant-provisioner audit-worker
+   docker compose --profile audit build
+   docker compose run --rm --no-deps --entrypoint composer api install --no-interaction --prefer-dist
+   docker compose --profile audit up -d
+   ```
+
+3. Faça alguma alteração pela aplicação e consulte os eventos:
+
+   ```bash
+   docker compose --profile audit exec mongodb mongosh platform_audit \
+     --eval 'db.audit_events.find().sort({occurred_at: -1}).limit(10).toArray()'
+   ```
+
+O serviço `audit-worker` consome a fila RabbitMQ `audit`, separada das demais,
+e tenta gravar novamente quando o MongoDB falha. Se não conseguir enfileirar
+um evento, a API registra um erro no log, mas não desfaz a operação já
+realizada. Falhas definitivas do worker também são registradas; monitore seus
+logs e a fila de trabalhos com falha. Essa solução não oferece garantia
+transacional de auditoria e não deve ser tratada como trilha regulatória.
+
+Para desligar, coloque `AUDIT_ENABLED=false` em `api/.env` e reinicie a API.
+Depois de conferir que a fila `audit` foi processada no painel do RabbitMQ,
+pare apenas os serviços opcionais:
+
+```bash
+docker compose restart api
+docker compose --profile audit stop audit-worker mongodb
+```
+
+O volume `clinical_platform_mongodb_data` é preservado. Para produção, use
+autenticação e TLS no MongoDB, restrinja o acesso à rede, configure
+`AUDIT_MONGODB_URI` com credenciais protegidas e inclua o banco nos backups.
+O MongoDB do Compose é somente para desenvolvimento e não publica uma porta no
+host.
 
 ## Multiempresa: bancos e subdomínios
 
@@ -107,8 +176,31 @@ Cada empresa tem um banco MySQL próprio com seus usuários e dados. Um banco
 central separado guarda o cadastro dos tenants e as credenciais de conexão
 criptografadas. A API identifica a empresa pelo subdomínio antes de carregar a
 sessão ou autenticar o usuário; usuários e sessões ficam separados por empresa.
-O banco atual `clinical_platform` é registrado como a primeira empresa,
-`gacc.localhost`.
+Por padrão, o banco `clinical_platform` é registrado como a primeira empresa,
+`gacc.localhost`. Se o banco inicial tiver outro nome, defina
+`FIRST_TENANT_DB_DATABASE` no arquivo `.env` da raiz antes de iniciar o Compose;
+esse nome também deve corresponder ao banco cadastrado no registro central.
+O nome cadastrado da empresa aparece na tela de acesso, no menu e nos convites.
+O painel central de administração não pertence a uma empresa específica.
+
+### Identidade visual da empresa
+
+Entre no subdomínio da empresa com um usuário master e abra **Configurações** no
+menu. É possível alterar a cor principal, o título da aba, a mensagem da tela
+de acesso e enviar ou remover uma logo (PNG, JPG ou WebP de até 1 MB). As
+alterações são aplicadas ao salvar e não afetam as outras empresas.
+Os tons secundários são derivados automaticamente da cor principal; avisos de
+erro mantêm sua cor de destaque.
+
+A identidade visual e a logo ficam no registro central, vinculadas à empresa;
+os demais dados continuam nos bancos individuais. Inclua o registro central nos
+backups. Para atualizar uma instalação existente sem recriar os bancos das
+empresas, execute as migrações do registro central antes de liberar o novo código:
+
+```bash
+docker compose exec api php artisan migrate --database=tenant_registry \
+  --path=database/migrations/tenant_registry --force
+```
 
 ## Cadastro de empresas
 

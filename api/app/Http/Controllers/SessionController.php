@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -9,6 +10,24 @@ use Illuminate\Validation\ValidationException;
 
 class SessionController extends Controller
 {
+    public function tenant(Request $request): JsonResponse
+    {
+        $tenant = $request->attributes->get('tenant');
+
+        if ($tenant instanceof Tenant) {
+            $name = $tenant->name;
+        } elseif (! config('tenancy.enabled')) {
+            $name = config('tenancy.first_name');
+        } else {
+            abort(404);
+        }
+
+        return response()->json([
+            'name' => $name,
+            'appearance' => TenantAppearanceController::data($tenant instanceof Tenant ? $tenant : null),
+        ])->header('Cache-Control', 'no-store');
+    }
+
     public function csrf(): JsonResponse
     {
         return response()->json(['token' => csrf_token()]);
