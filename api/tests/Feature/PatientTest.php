@@ -53,4 +53,26 @@ class PatientTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->assertSame(0, Patient::count());
     }
+
+    public function test_master_can_view_and_reactivate_an_inactive_patient(): void
+    {
+        $patient = Patient::create(['name' => 'Ana', 'birth_date' => '2010-01-01']);
+        $patient->is_active = false;
+        $patient->save();
+        $this->actingAs($this->master());
+        $this->getJson("/api/patients/{$patient->uid}")->assertOk()->assertJsonPath('patient.is_active', false);
+        $this->postJson("/api/patients/{$patient->uid}/reactivate")->assertOk()->assertJsonPath('patient.is_active', true);
+        $this->assertDatabaseHas('patients', ['id' => $patient->id, 'is_active' => true]);
+    }
+
+    public function test_only_masters_can_reactivate_inactive_patients(): void
+    {
+        $patient = Patient::create(['name' => 'Ana', 'birth_date' => '2010-01-01']);
+        $patient->is_active = false;
+        $patient->save();
+        $this->postJson("/api/patients/{$patient->uid}/reactivate")->assertUnauthorized();
+        $this->actingAs(User::factory()->create(['role' => 'therapist', 'is_active' => true]));
+        $this->postJson("/api/patients/{$patient->uid}/reactivate")->assertForbidden();
+        $this->assertFalse($patient->fresh()->is_active);
+    }
 }

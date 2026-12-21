@@ -9,6 +9,11 @@ class CareCycle extends Model
 {
     protected $guarded = [];
 
+    protected function casts(): array
+    {
+        return ['planned_intake_ends_at' => 'datetime'];
+    }
+
     protected static function booted(): void
     {
         static::creating(function (CareCycle $cycle): void {

@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import MonthCalendar from '../MonthCalendar.vue'
+import { getCsrfToken, request } from '../../api'
+import type { User } from '../../api'
 
-defineEmits<{ 'session-expired': [] }>()
+defineProps<{ user?: User }>()
+const emit = defineEmits<{ 'session-expired': [] }>()
 
 const views = [
   { id: 'agenda', label: 'Agenda' },
@@ -18,6 +21,67 @@ const selectedLabel = computed(() => {
   const label = selected.value.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
   return label.charAt(0).toUpperCase() + label.slice(1)
 })
+interface Appointment {
+  uid: string
+  patient: { uid: string; name: string } | null
+  therapist: { uid: string; name: string } | null
+  participants: Array<{ uid: string; name: string }>
+  service: { uid: string; name: string; duration_minutes: number } | null
+  insurance: { uid: string; name: string } | null
+  starts_at: string
+  ends_at: string
+  status: 'pending' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled'
+  appointment_type: 'consultation' | 'return' | 'event'
+  event_title: string | null
+  visibility: 'public' | 'private'
+  notes: string | null
+  charge: { uid: string; description: string; amount: string; status: string } | null
+  room: { uid: string; name: string } | null
+}
+const appointments = ref<Appointment[]>([])
+const loading = ref(false)
+const error = ref('')
+const statusError = ref('')
+const busyUid = ref('')
+const dateKey = computed(() => `${selected.value.getFullYear()}-${String(selected.value.getMonth() + 1).padStart(2, '0')}-${String(selected.value.getDate()).padStart(2, '0')}`)
+const statusLabels = { pending: 'Pendente', confirmed: 'Confirmado', in_progress: 'Em atendimento', completed: 'Concluído', cancelled: 'Cancelado' }
+function participantNames(appointment: Appointment) { return appointment.participants.map((participant) => participant.name).join(', ') || 'Pessoal' }
+
+async function loadAppointments() {
+  if (view.value !== 'agenda' && view.value !== 'mine') return
+  loading.value = true
+  error.value = ''
+  try {
+    const query = new URLSearchParams({ date: dateKey.value, scope: view.value === 'mine' ? 'mine' : 'all' })
+    const response = await request(`/api/appointments?${query.toString()}`)
+    if (response.status === 401) { emit('session-expired'); return }
+    if (!response.ok) throw new Error('Não foi possível carregar os agendamentos.')
+    appointments.value = (await response.json()).appointments
+  } catch (cause) {
+    error.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível carregar os agendamentos.'
+  } finally { loading.value = false }
+}
+
+async function updateStatus(appointment: Appointment, status: 'confirmed' | 'in_progress' | 'completed' | 'cancelled') {
+  busyUid.value = appointment.uid
+  statusError.value = ''
+  try {
+    const token = await getCsrfToken()
+    const response = await request(`/api/appointments/${appointment.uid}/status`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+      body: JSON.stringify({ status }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (response.status === 401) { emit('session-expired'); return }
+    if (!response.ok) throw new Error(data.message || 'Não foi possível atualizar a situação.')
+    await loadAppointments()
+  } catch (cause) {
+    statusError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível atualizar a situação.'
+  } finally { busyUid.value = '' }
+}
+
+watch([dateKey, view], () => { void loadAppointments() })
+onMounted(() => { void loadAppointments() })
 </script>
 
 <template>
@@ -36,6 +100,7 @@ const selectedLabel = computed(() => {
           <button type="button" disabled>Importar agenda <small>Em breve</small></button>
         </div>
       </details>
+      <RouterLink v-if="user?.role === 'master'" to="/agendamentos/series/nova" class="secondary-button">Criar série</RouterLink>
       <RouterLink to="/agendamentos/novo" class="action-button">+ Novo agendamento</RouterLink>
     </div>
   </header>
@@ -106,17 +171,33 @@ const selectedLabel = computed(() => {
     <section v-if="view === 'agenda' || view === 'mine'" class="agenda-content" :aria-label="view === 'mine' ? 'Meus agendamentos' : 'Agenda'">
       <div class="content-heading">
         <div><h3>{{ view === 'mine' ? 'Meus agendamentos' : 'Calendário' }}</h3><p>Selecione um dia para acompanhar os compromissos.</p></div>
-        <span class="preview-badge">PRÉVIA</span>
+        <span class="preview-badge">INTEGRADO</span>
       </div>
       <div class="appointment-calendar">
         <MonthCalendar v-model="selected" />
         <aside class="day-card">
           <span class="section-label">DIA SELECIONADO</span>
           <h3>{{ selectedLabel }}</h3>
-          <div class="day-empty">
+          <p v-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadAppointments">Tentar novamente</button></p>
+          <p v-if="statusError" class="error" role="alert">{{ statusError }}</p>
+          <p v-if="loading" class="day-loading" role="status">Carregando agendamentos...</p>
+          <div v-else-if="!error && appointments.length === 0" class="day-empty">
             <span class="day-empty-icon" aria-hidden="true">◷</span>
-            <strong>Agenda em preparação</strong>
-            <p>Os agendamentos ainda não estão disponíveis nesta prévia.</p>
+            <strong>Dia sem agendamentos</strong>
+            <p>Não há atendimentos cadastrados para esta data.</p>
+          </div>
+          <div v-else-if="!error" class="day-appointments">
+            <article v-for="appointment in appointments" :key="appointment.uid" class="day-appointment">
+              <div class="appointment-time"><strong>{{ appointment.starts_at.slice(11, 16) }}</strong><span>{{ appointment.ends_at.slice(11, 16) }}</span></div>
+              <div class="appointment-info"><strong>{{ appointment.appointment_type === 'event' ? appointment.event_title : appointment.patient?.name }}</strong><span v-if="appointment.appointment_type === 'event'">Evento · {{ participantNames(appointment) }}<template v-if="appointment.visibility === 'private'"> · Privado</template></span><span v-else>{{ appointment.service?.name }} · {{ appointment.therapist?.name }}</span><span v-if="appointment.insurance">{{ appointment.insurance.name }}</span><span v-if="appointment.room">Sala · {{ appointment.room.name }}</span><span v-if="appointment.appointment_type === 'return'" class="return-label">Retorno gratuito</span><span v-if="appointment.charge" class="charge-label">Cobrança pendente · {{ Number(appointment.charge.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) }}</span><span v-if="appointment.notes" class="appointment-notes">{{ appointment.notes }}</span></div>
+              <span class="appointment-status" :class="`status-${appointment.status}`">{{ statusLabels[appointment.status] }}</span>
+              <div class="appointment-status-actions">
+                <button v-if="appointment.status === 'pending'" type="button" class="text-button" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'confirmed')">Confirmar</button>
+                <button v-if="appointment.status === 'confirmed'" type="button" class="text-button" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'in_progress')">Iniciar</button>
+                <button v-if="appointment.status === 'in_progress'" type="button" class="text-button" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'completed')">Concluir</button>
+                <button v-if="appointment.status === 'pending' || appointment.status === 'confirmed'" type="button" class="text-button cancel-link" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'cancelled')">Cancelar</button>
+              </div>
+            </article>
           </div>
         </aside>
       </div>
@@ -183,6 +264,22 @@ const selectedLabel = computed(() => {
 .day-empty-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 4px; border-radius: 14px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 22px; }
 .day-empty strong { color: var(--tenant-ink, #385044); font-size: 13px; }
 .day-empty p { max-width: 190px; margin: 0; color: var(--tenant-muted, #718379); font-size: 12px; line-height: 1.6; }
+.day-loading { padding: 20px 0; font-size: 12px; }
+.day-appointments { display: grid; gap: 10px; margin-top: 14px; }
+.day-appointment { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 12px; border: 1px solid var(--tenant-border, #e5ece6); border-radius: 9px; }
+.appointment-time { display: grid; gap: 3px; color: var(--tenant-ink, #285d43); font-size: 13px; }
+.appointment-time span { color: var(--tenant-muted, #718379); font-size: 11px; }
+.appointment-info { display: grid; min-width: 0; gap: 3px; }
+.appointment-info > strong { color: var(--tenant-ink, #233832); font-size: 12px; }
+.appointment-info > span { color: var(--tenant-muted, #718379); font-size: 10px; overflow-wrap: anywhere; }
+.appointment-info > .appointment-notes { margin-top: 4px; white-space: pre-wrap; }
+.return-label { color: var(--tenant-ink, #285d43) !important; font-weight: 700; }
+.charge-label { color: var(--tenant-muted, #718379) !important; font-weight: 650; }
+.appointment-status { align-self: start; padding: 4px 7px; border-radius: 20px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 9px; font-weight: 700; white-space: nowrap; }
+.status-cancelled { background: #f5eeee; color: #915454; }
+.status-completed { background: #edf0f4; color: #526179; }
+.appointment-status-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 10px; }
+.cancel-link { color: #915454; }
 @media (max-width: 800px) {
   .appointment-calendar { grid-template-columns: 1fr; }
   .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -197,5 +294,8 @@ const selectedLabel = computed(() => {
   .agenda-content { padding: 22px 16px; }
   .filter-grid { grid-template-columns: 1fr; }
   .actions-menu { right: auto; left: 0; }
+  .day-appointment { grid-template-columns: 44px minmax(0, 1fr); }
+  .appointment-status { grid-column: 2; grid-row: 1; justify-self: start; margin-top: 22px; }
+  .appointment-status-actions { grid-column: 2; }
 }
 </style>

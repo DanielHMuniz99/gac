@@ -51,7 +51,7 @@ watchEffect(() => {
           <component
             :is="Component"
             v-if="!route.meta.master || user.role === 'master'"
-            v-bind="route.name === 'home' ? { user } : ['therapists', 'therapist-new'].includes(String(route.name)) ? { tenantName } : {}"
+            v-bind="route.name === 'home' || route.name === 'appointments' ? { user } : ['therapists', 'therapist-new'].includes(String(route.name)) ? { tenantName } : {}"
             @session-expired="$emit('session-expired')"
           />
         </RouterView>

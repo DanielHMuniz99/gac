@@ -18,6 +18,22 @@ class PatientController extends Controller
         ]);
     }
 
+    public function show(string $uid): JsonResponse
+    {
+        $patient = Patient::where('uid', $uid)->firstOrFail();
+
+        return response()->json(['patient' => $patient->only(self::FIELDS)]);
+    }
+
+    public function reactivate(string $uid): JsonResponse
+    {
+        $patient = Patient::where('uid', $uid)->firstOrFail();
+        $patient->is_active = true;
+        $patient->save();
+
+        return response()->json(['patient' => $patient->only(self::FIELDS)]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([

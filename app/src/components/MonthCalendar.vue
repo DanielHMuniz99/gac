@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 const selected = defineModel<Date>({ required: true })
+const props = defineProps<{ availableDates?: string[]; availabilityReady?: boolean; disablePast?: boolean }>()
+const emit = defineEmits<{ 'month-change': [range: { from: string; to: string }] }>()
 const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 const cursor = ref(new Date(selected.value.getFullYear(), selected.value.getMonth(), 1))
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+function emitVisibleMonth() {
+  const from = new Date(cursor.value.getFullYear(), cursor.value.getMonth(), 1)
+  const to = new Date(cursor.value.getFullYear(), cursor.value.getMonth() + 1, 0)
+  emit('month-change', { from: dateKey(from), to: dateKey(to) })
+}
 
 const title = computed(() => {
   const label = cursor.value.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
@@ -20,13 +29,22 @@ const days = computed(() => {
   const today = new Date()
   return Array.from({ length: total }, (_, i) => {
     const date = new Date(year, month, i - offset + 1)
-    return { date, outside: date.getMonth() !== month, today: sameDay(date, today), selected: sameDay(date, selected.value) }
+    return {
+      date,
+      key: dateKey(date),
+      outside: date.getMonth() !== month,
+      past: date < new Date(today.getFullYear(), today.getMonth(), today.getDate()),
+      today: sameDay(date, today),
+      selected: sameDay(date, selected.value),
+    }
   })
 })
 
 watch(selected, (date) => {
   cursor.value = new Date(date.getFullYear(), date.getMonth(), 1)
 })
+watch(cursor, emitVisibleMonth)
+onMounted(emitVisibleMonth)
 
 function move(months: number) {
   cursor.value = new Date(cursor.value.getFullYear(), cursor.value.getMonth() + months, 1)
@@ -56,9 +74,10 @@ function goToday() {
         :key="d.date.getTime()"
         type="button"
         class="calendar-day"
-        :class="{ outside: d.outside, today: d.today, selected: d.selected }"
+        :class="{ outside: d.outside, today: d.today, selected: d.selected, available: !d.outside && props.availableDates?.includes(d.key), unavailable: !d.outside && props.availabilityReady && !props.availableDates?.includes(d.key) }"
         :aria-label="d.date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })"
         :aria-pressed="d.selected"
+        :disabled="Boolean(props.disablePast && d.past) || (Boolean(props.availabilityReady) && !d.outside && !props.availableDates?.includes(d.key))"
         @click="selected = d.date"
       >{{ d.date.getDate() }}</button>
     </div>

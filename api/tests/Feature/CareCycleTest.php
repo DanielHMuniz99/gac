@@ -50,4 +50,16 @@ class CareCycleTest extends TestCase
         $this->postJson("/api/patients/{$patient->uid}/cycle")->assertNotFound();
         $this->assertSame(0, CareCycle::count());
     }
+
+    public function test_cycle_can_save_and_clear_the_planned_intake_end(): void
+    {
+        $patient = $this->patient();
+        $this->actingAs($this->therapist());
+        $uid = $this->postJson("/api/patients/{$patient->uid}/cycle")->assertCreated()->json('cycle.uid');
+        $this->putJson("/api/cycles/$uid/intake-plan", ['planned_intake_ends_at' => '2027-01-05T10:30'])
+            ->assertOk()->assertJsonPath('cycle.planned_intake_ends_at', '2027-01-05T10:30');
+        $this->putJson("/api/cycles/$uid/intake-plan", ['planned_intake_ends_at' => null])
+            ->assertOk()->assertJsonPath('cycle.planned_intake_ends_at', null);
+        $this->putJson("/api/cycles/$uid/intake-plan", ['planned_intake_ends_at' => 'invalid'])->assertUnprocessable();
+    }
 }

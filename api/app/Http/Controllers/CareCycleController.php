@@ -34,6 +34,18 @@ class CareCycleController extends Controller
         return response()->json(['cycle' => $this->present(CareCycle::where('uid', $uid)->firstOrFail())]);
     }
 
+    public function updateIntakePlan(Request $request, string $uid): JsonResponse
+    {
+        $data = $request->validate([
+            'planned_intake_ends_at' => ['present', 'nullable', 'date_format:Y-m-d\\TH:i'],
+        ]);
+        $cycle = CareCycle::where('uid', $uid)->firstOrFail();
+        $cycle->planned_intake_ends_at = $data['planned_intake_ends_at'] ?? null;
+        $cycle->save();
+
+        return response()->json(['cycle' => $this->present($cycle)]);
+    }
+
     private function present(CareCycle $cycle): array
     {
         $cycle->loadMissing('patient', 'opener');
@@ -42,6 +54,7 @@ class CareCycleController extends Controller
         return [
             'uid' => $cycle->uid,
             'created_at' => $cycle->created_at,
+            'planned_intake_ends_at' => $cycle->planned_intake_ends_at?->format('Y-m-d\\TH:i'),
             'opened_by' => $cycle->opener?->name,
             'patient' => [
                 'uid' => $patient->uid,
