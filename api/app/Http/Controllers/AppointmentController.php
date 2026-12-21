@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Appointment;
 use App\Models\AppointmentCharge;
+use App\Models\AppointmentRoomReservation;
 use App\Models\Insurance;
 use App\Models\Patient;
 use App\Models\Service;
@@ -174,7 +175,10 @@ class AppointmentController extends Controller
 
     public function updateStatus(Request $request, string $uid, AppointmentRoomReservationService $rooms): JsonResponse
     {
-        $data = $request->validate(['status' => ['required', 'in:confirmed,in_progress,completed,cancelled']]);
+        $data = $request->validate([
+            'status' => ['required', 'in:confirmed,in_progress,completed,cancelled'],
+            'room_uid' => ['nullable', 'string', 'size:32'],
+        ]);
         $tenant = $request->attributes->get('tenant');
         $tenantId = $tenant instanceof Tenant ? $tenant->id : null;
         $appointment = DB::transaction(function () use ($request, $uid, $data, $rooms, $tenantId): Appointment {
@@ -190,7 +194,7 @@ class AppointmentController extends Controller
             $allowed = [
                 'pending' => ['confirmed', 'cancelled'],
                 'confirmed' => ['in_progress', 'cancelled'],
-                'in_progress' => ['completed'],
+                'in_progress' => ['completed', 'cancelled'],
             ];
             if (! in_array($data['status'], $allowed[$appointment->status] ?? [], true)) {
                 throw ValidationException::withMessages(['status' => 'Essa mudança de situação não é permitida.']);
@@ -200,12 +204,35 @@ class AppointmentController extends Controller
             }
             $appointment->status = $data['status'];
             $appointment->save();
-            if ($data['status'] === 'in_progress') $rooms->reserve($appointment, $tenantId, true);
+            if ($data['status'] === 'in_progress') $rooms->start($appointment, $tenantId, $data['room_uid'] ?? null);
             if (in_array($data['status'], ['completed', 'cancelled'], true)) $rooms->finish($appointment, $data['status']);
             return $appointment;
         });
 
         return response()->json(['appointment' => $this->present($appointment->load(['patient', 'therapist', 'service', 'insurance', 'charge', 'participants', 'roomReservation.room']))]);
+    }
+
+    public function roomOptions(Request $request, string $uid, AppointmentRoomReservationService $rooms): JsonResponse
+    {
+        $appointment = Appointment::query()->with(['therapist', 'participants'])->where('uid', $uid)->firstOrFail();
+        $user = $request->user();
+        if ($user->role === 'therapist' && $appointment->therapist_id !== $user->id && ! $appointment->participants->contains('id', $user->id)) abort(403);
+
+        return response()->json(['room_options' => $rooms->options($appointment, $user->role === 'master')]);
+    }
+
+    public function reassignRoom(Request $request, string $uid, AppointmentRoomReservationService $rooms): JsonResponse
+    {
+        $data = $request->validate(['room_uid' => ['required', 'string', 'size:32']]);
+        $reservation = DB::transaction(function () use ($uid, $data, $rooms): AppointmentRoomReservation {
+            $appointment = Appointment::query()->where('uid', $uid)->lockForUpdate()->firstOrFail();
+            if (! in_array($appointment->status, ['pending', 'confirmed'], true)) {
+                throw ValidationException::withMessages(['status' => 'A sala só pode ser realocada antes do início do atendimento.']);
+            }
+            return $rooms->reassign($appointment, $data['room_uid']);
+        });
+
+        return response()->json(['reservation' => $reservation->load('room')->room->only('uid', 'name')]);
     }
 
     private function present(Appointment $appointment): array
@@ -225,7 +252,10 @@ class AppointmentController extends Controller
             'visibility' => $appointment->visibility,
             'notes' => $appointment->notes,
             'charge' => $appointment->charge?->only('uid', 'description', 'amount', 'status'),
-            'room' => $appointment->roomReservation?->room?->only('uid', 'name'),
+            'room_reservation_status' => $appointment->roomReservation?->status,
+            'room' => $appointment->roomReservation && in_array($appointment->roomReservation->status, ['reserved', 'in_use'], true)
+                ? $appointment->roomReservation->room?->only('uid', 'name')
+                : null,
         ];
     }
 }

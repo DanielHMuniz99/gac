@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import MonthCalendar from '../MonthCalendar.vue'
 import { getCsrfToken, request } from '../../api'
+import { moveSlot, nearestSlot, timeInMinutes, type AppointmentTimeSlot } from './appointmentTimeSlots'
 
 const emit = defineEmits<{ 'session-expired': [] }>()
 
@@ -20,7 +21,9 @@ const eventDuration = ref(60)
 const selectedEventTherapistUids = ref<string[]>([])
 const selectedDate = ref(new Date())
 const selectedTime = ref('')
-const availableSlots = ref<Array<{ starts_at: string; ends_at: string }>>([])
+const availableSlots = ref<AppointmentTimeSlot[]>([])
+const timeDraft = ref('')
+const invalidTime = ref(false)
 const availabilityLoading = ref(false)
 const availabilityError = ref('')
 const appointmentType = ref<'consultation' | 'return'>('consultation')
@@ -68,6 +71,13 @@ const selectedTherapistName = computed(() => therapists.value.find((therapist) =
 const selectedEventTherapistNames = computed(() => therapists.value.filter((therapist) => selectedEventTherapistUids.value.includes(therapist.uid)).map((therapist) => therapist.name).join(', ') || 'Nenhum profissional selecionado')
 const selectedInsuranceName = computed(() => insurances.value.find((insurance) => insurance.uid === selectedInsuranceUid.value)?.name ?? 'Particular / sem convênio')
 const selectedService = computed(() => services.value.find((service) => service.uid === selectedServiceUid.value))
+const selectedSlot = computed(() => availableSlots.value.find((slot) => slot.starts_at === selectedTime.value))
+const firstSlot = computed(() => availableSlots.value[0])
+const lastSlot = computed(() => availableSlots.value[availableSlots.value.length - 1])
+const sliderMin = computed(() => firstSlot.value ? timeInMinutes(firstSlot.value.starts_at) : 0)
+const sliderMax = computed(() => lastSlot.value ? timeInMinutes(lastSlot.value.ends_at) : 0)
+const sliderValue = computed(() => selectedSlot.value ? timeInMinutes(selectedSlot.value.starts_at) : sliderMin.value)
+const sliderProgress = computed(() => sliderMax.value > sliderMin.value ? (sliderValue.value - sliderMin.value) / (sliderMax.value - sliderMin.value) * 100 : 0)
 const selectedDateKey = computed(() => {
   const year = selectedDate.value.getFullYear()
   const month = String(selectedDate.value.getMonth() + 1).padStart(2, '0')
@@ -84,6 +94,40 @@ const summaryDate = computed(() => mode.value === 'event'
 let availabilityRequest = 0
 let calendarRequest = 0
 let therapistServicesRequest = 0
+
+function chooseSlot(slot: AppointmentTimeSlot | undefined) {
+  if (!slot) return
+  selectedTime.value = slot.starts_at
+  timeDraft.value = slot.starts_at
+  invalidTime.value = false
+}
+
+function onTimeInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  timeDraft.value = input.value
+  const slot = availableSlots.value.find((item) => item.starts_at === input.value)
+  invalidTime.value = input.validity.badInput || Boolean(input.value && !slot)
+  selectedTime.value = slot?.starts_at ?? ''
+}
+
+function onSliderInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  const slot = nearestSlot(availableSlots.value, Number(input.value))
+  chooseSlot(slot)
+  if (slot) input.value = String(timeInMinutes(slot.starts_at))
+}
+
+function onSliderKeydown(event: KeyboardEvent) {
+  const offsets: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -5, PageUp: 5 }
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault()
+    chooseSlot(event.key === 'Home' ? firstSlot.value : lastSlot.value)
+  } else if (event.key in offsets) {
+    event.preventDefault()
+    chooseSlot(moveSlot(availableSlots.value, selectedTime.value, offsets[event.key]!))
+  }
+}
+
 async function loadTherapistServices(uid: string) {
   const requestId = ++therapistServicesRequest
   therapistServiceUids.value = []
@@ -111,6 +155,8 @@ watch(selectedTherapistUid, (uid) => { void loadTherapistServices(uid) })
 async function loadAvailableSlots() {
   const requestId = ++availabilityRequest
   selectedTime.value = ''
+  timeDraft.value = ''
+  invalidTime.value = false
   availableSlots.value = []
   appointmentType.value = 'consultation'
   availabilityError.value = ''
@@ -129,7 +175,8 @@ async function loadAvailableSlots() {
     if (response.status === 401) { emit('session-expired'); return }
     const data = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(data.message || 'Não foi possível consultar os horários.')
-    availableSlots.value = data.slots
+    const slots: AppointmentTimeSlot[] = data.slots
+    availableSlots.value = slots.filter((slot, index) => index === 0 || slot.starts_at !== slots[index - 1]?.starts_at)
     appointmentType.value = data.appointment_type
   } catch (cause) {
     if (requestId === availabilityRequest) availabilityError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível consultar os horários.'
@@ -147,17 +194,36 @@ async function loadAvailableDates(range: { from: string; to: string }) {
   calendarAvailabilityError.value = ''
   if (mode.value !== 'service' || !selectedTherapistUid.value || !therapistServiceUids.value.length || therapistServicesLoading.value || therapistServicesError.value) return
   try {
-    const query = new URLSearchParams({ therapist_uid: selectedTherapistUid.value, from: range.from, to: range.to })
-    if (selectedPatientUid.value) query.set('patient_uid', selectedPatientUid.value)
-    if (selectedServiceUid.value) query.set('service_uid', selectedServiceUid.value)
-    if (selectedInsuranceUid.value) query.set('insurance_uid', selectedInsuranceUid.value)
-    const response = await request(`/api/availability/days?${query.toString()}`)
+    const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    const start = new Date(`${range.from}T00:00:00`)
+    const end = new Date(`${range.to}T00:00:00`)
+    const requests: Promise<Response>[] = []
+    while (start <= end) {
+      const last = new Date(start)
+      last.setDate(last.getDate() + 31)
+      if (last > end) last.setTime(end.getTime())
+      const query = new URLSearchParams({ therapist_uid: selectedTherapistUid.value, from: dateKey(start), to: dateKey(last) })
+      if (selectedPatientUid.value) query.set('patient_uid', selectedPatientUid.value)
+      if (selectedServiceUid.value) query.set('service_uid', selectedServiceUid.value)
+      if (selectedInsuranceUid.value) query.set('insurance_uid', selectedInsuranceUid.value)
+      requests.push(request(`/api/availability/days?${query.toString()}`))
+      start.setTime(last.getTime())
+      start.setDate(start.getDate() + 1)
+    }
+    const responses = await Promise.all(requests)
     if (requestId !== calendarRequest) return
-    if (response.status === 401) { emit('session-expired'); return }
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(data.message || 'Não foi possível consultar os dias disponíveis.')
-    availableDateKeys.value = data.available_dates
-    calendarHolidays.value = data.calendar_holidays ?? []
+    if (responses.some((response) => response.status === 401)) { emit('session-expired'); return }
+    const results = await Promise.all(responses.map(async (response) => {
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.message || 'Não foi possível consultar os dias disponíveis.')
+      }
+      const data: { available_dates: string[]; calendar_holidays?: typeof calendarHolidays.value } = await response.json()
+      return data
+    }))
+    if (requestId !== calendarRequest) return
+    availableDateKeys.value = results.flatMap((data) => data.available_dates)
+    calendarHolidays.value = results.flatMap((data) => data.calendar_holidays ?? [])
     calendarAvailabilityReady.value = true
   } catch (cause) {
     if (requestId === calendarRequest) calendarAvailabilityError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível consultar os dias disponíveis.'
@@ -172,7 +238,7 @@ watch([selectedDateKey, selectedTherapistUid, selectedServiceUid, selectedInsura
 async function createAppointment() {
   const isEvent = mode.value === 'event'
   if (isEvent && (!eventName.value.trim() || !eventDate.value || !eventTime.value || (visibility.value === 'publico' && selectedEventTherapistUids.value.length === 0))) return
-  if (!isEvent && (!selectedPatientUid.value || !selectedTherapistUid.value || !selectedServiceUid.value || !selectedTime.value)) return
+  if (!isEvent && (!selectedPatientUid.value || !selectedTherapistUid.value || !selectedServiceUid.value || !selectedSlot.value)) return
   appointmentSaving.value = true
   appointmentError.value = ''
   appointmentSuccess.value = ''
@@ -465,7 +531,7 @@ onMounted(() => {
                   <p>Selecione uma data para consultar os horários compatíveis.</p>
                 </div>
               </div>
-              <MonthCalendar v-model="selectedDate" :available-dates="availableDateKeys" :availability-ready="calendarAvailabilityReady" :disable-past="true" @month-change="loadAvailableDates" />
+              <MonthCalendar v-model="selectedDate" :available-dates="availableDateKeys" :availability-ready="calendarAvailabilityReady" :availability-required="!!selectedTherapistUid" :disable-past="true" @month-change="loadAvailableDates" />
               <div class="slot-picker" aria-live="polite">
                 <p v-if="selectedCalendarHoliday" class="calendar-holiday-note">{{ selectedCalendarHoliday.name }}: {{ selectedCalendarHoliday.behavior === 'block' ? 'a agenda fica fechada nesta data.' : selectedCalendarHoliday.behavior === 'confirm' ? 'horários liberados com aviso.' : 'horários liberados normalmente.' }}</p>
                 <p v-if="calendarAvailabilityError" class="error" role="alert">{{ calendarAvailabilityError }}</p>
@@ -475,10 +541,37 @@ onMounted(() => {
                 <template v-else>
                   <p class="condition-note">{{ selectedService ? `Vagas de ${selectedService.duration_minutes} minutos` : 'Prévia com duração padrão de 30 minutos' }}</p>
                   <p v-if="!availableSlots.length" class="condition-note">Nenhum horário disponível nesta data.</p>
-                  <div v-else class="slot-grid">
-                    <button v-for="slot in availableSlots" :key="slot.starts_at" type="button" class="slot-button" :class="{ 'slot-selected': selectedTime === slot.starts_at }" :aria-pressed="selectedTime === slot.starts_at" @click="selectedTime = slot.starts_at">
-                      {{ slot.starts_at }}<small>até {{ slot.ends_at }}</small>
-                    </button>
+                  <div v-else class="slot-selector">
+                    <div class="slot-selector-heading">
+                      <div><h4>Escolha o horário</h4><p id="slot-hint">Arraste o marcador ou use as setas. Horários indisponíveis são ignorados.</p></div>
+                      <span class="slot-count">{{ availableSlots.length }} {{ availableSlots.length === 1 ? 'vaga' : 'vagas' }}</span>
+                    </div>
+                    <div class="slot-range-labels"><span>Primeiro início <strong>{{ firstSlot?.starts_at }}</strong></span><span>Último término <strong>{{ lastSlot?.ends_at }}</strong></span></div>
+                    <input
+                      type="range"
+                      class="slot-range"
+                      :min="sliderMin"
+                      :max="sliderMax"
+                      step="1"
+                      :value="sliderValue"
+                      :style="{ '--slot-progress': `${sliderProgress}%` }"
+                      aria-label="Selecionar horário de início"
+                      aria-describedby="slot-hint"
+                      :aria-valuetext="selectedSlot ? `${selectedSlot.starts_at} até ${selectedSlot.ends_at}` : 'Nenhum horário selecionado'"
+                      @pointerdown="!selectedTime && chooseSlot(firstSlot)"
+                      @input="onSliderInput"
+                      @keydown="onSliderKeydown"
+                    />
+                    <div class="slot-times">
+                      <label for="slot-start">Início do atendimento
+                        <input id="slot-start" type="time" step="60" :value="timeDraft" :aria-invalid="invalidTime" :aria-describedby="invalidTime ? 'slot-time-error' : 'slot-hint'" @input="onTimeInput" />
+                      </label>
+                      <label for="slot-end">Fim do atendimento
+                        <input id="slot-end" type="text" :value="selectedSlot?.ends_at ?? ''" placeholder="--:--" readonly />
+                      </label>
+                    </div>
+                    <p v-if="invalidTime" id="slot-time-error" class="error" role="alert">Horário indisponível. Informe um dos horários permitidos ou use a barra.</p>
+                    <p v-else-if="!selectedTime" class="slot-instruction">Selecione um horário para continuar.</p>
                   </div>
                   <p v-if="appointmentType === 'return'" class="notice notice-success">Este agendamento está dentro da regra de retorno gratuito do convênio.</p>
                 </template>
@@ -513,7 +606,7 @@ onMounted(() => {
 
           <div class="form-actions">
             <RouterLink to="/agendamentos" class="secondary-button">Voltar</RouterLink>
-            <button type="submit" class="action-button" :disabled="appointmentSaving || (mode === 'service' ? (!selectedPatientUid || !selectedTherapistUid || !selectedServiceUid || !selectedTime) : (!eventName.trim() || !eventDate || !eventTime || eventDuration < 10 || eventDuration > 720 || (visibility === 'publico' && !selectedEventTherapistUids.length)))">{{ appointmentSaving ? 'Salvando...' : mode === 'event' ? 'Salvar evento' : 'Salvar agendamento' }}</button>
+            <button type="submit" class="action-button" :disabled="appointmentSaving || (mode === 'service' ? (!selectedPatientUid || !selectedTherapistUid || !selectedServiceUid || !selectedSlot) : (!eventName.trim() || !eventDate || !eventTime || eventDuration < 10 || eventDuration > 720 || (visibility === 'publico' && !selectedEventTherapistUids.length)))">{{ appointmentSaving ? 'Salvando...' : mode === 'event' ? 'Salvar evento' : 'Salvar agendamento' }}</button>
           </div>
           <p v-if="appointmentError" class="error" role="alert">{{ appointmentError }}</p>
           <p v-if="appointmentSuccess" class="notice notice-success" role="status">{{ appointmentSuccess }}</p>
@@ -612,10 +705,26 @@ onMounted(() => {
 .checkbox-label { display: flex !important; align-items: flex-start; gap: 8px; }
 .calendar-section { margin-top: 28px; }
 .slot-picker { margin-top: 16px; }
-.slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; margin-top: 12px; }
-.slot-button { display: grid; gap: 2px; min-height: 48px; padding: 8px 10px; border: 1px solid var(--tenant-border, #dce5de); border-radius: 8px; background: #fff; color: var(--tenant-ink, #285d43); font-size: 13px; font-weight: 700; cursor: pointer; }
-.slot-button small { color: var(--tenant-muted, #718379); font-size: 10px; font-weight: 500; }
-.slot-button:hover, .slot-selected { border-color: var(--tenant-ink, #285d43); background: var(--tenant-surface, #edf5ef); }
+.slot-selector { margin-top: 12px; padding: 20px; border: 1px solid var(--tenant-border, #dce5de); border-radius: 12px; background: var(--tenant-surface-subtle, #f7f9f7); }
+.slot-selector-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.slot-selector-heading h4 { margin: 0 0 5px; color: var(--tenant-ink, #294a38); font-size: 14px; }
+.slot-selector-heading p, .slot-instruction { margin: 0; color: var(--tenant-muted, #718379); font-size: 12px; line-height: 1.5; }
+.slot-count { flex-shrink: 0; padding: 5px 9px; border-radius: 20px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 11px; font-weight: 700; }
+.slot-range-labels { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; color: var(--tenant-muted, #718379); font-size: 11px; }
+.slot-range-labels span:last-child { text-align: right; }
+.slot-range-labels strong { display: block; margin-top: 4px; color: var(--tenant-ink, #294a38); font-size: 14px; }
+.slot-range { display: block; width: 100%; height: 28px; margin: 12px 0 18px; padding: 0; border: 0; background: transparent; appearance: none; cursor: pointer; }
+.slot-range::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: linear-gradient(to right, var(--tenant-ink, #285d43) var(--slot-progress), var(--tenant-border, #dce5de) var(--slot-progress)); }
+.slot-range::-moz-range-track { height: 8px; border-radius: 8px; background: linear-gradient(to right, var(--tenant-ink, #285d43) var(--slot-progress), var(--tenant-border, #dce5de) var(--slot-progress)); }
+.slot-range::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -7px; border: 3px solid #fff; border-radius: 50%; background: var(--tenant-ink, #285d43); box-shadow: 0 0 0 2px var(--tenant-ink, #285d43); appearance: none; }
+.slot-range::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid #fff; border-radius: 50%; background: var(--tenant-ink, #285d43); box-shadow: 0 0 0 2px var(--tenant-ink, #285d43); }
+.slot-range:focus-visible { outline: 3px solid var(--tenant-ink, #285d43); outline-offset: 3px; border-radius: 8px; }
+.slot-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.slot-times label { display: grid; gap: 7px; min-width: 0; margin: 0; }
+.slot-times input { min-width: 0; height: 44px; }
+.slot-times input[readonly] { background: var(--tenant-surface, #edf5ef); }
+.slot-times input[aria-invalid="true"] { border-color: #a13838; }
+.slot-instruction { margin-top: 12px; }
 .calendar-holiday-note { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 12px; }
 .event-participants { display: grid; gap: 8px; margin: 20px 0 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--tenant-border, #e5ece6); }
 .event-participants legend { padding-right: 8px; color: var(--tenant-ink, #285d43); font-weight: 700; }
@@ -642,5 +751,7 @@ onMounted(() => {
   .mode-grid { grid-template-columns: 1fr; }
   .visibility-options { grid-template-columns: 1fr; }
   .field-heading, .calendar-title { align-items: flex-start; flex-direction: column; }
+  .slot-selector { padding: 16px; }
+  .slot-times { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

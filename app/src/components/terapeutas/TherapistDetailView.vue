@@ -52,6 +52,31 @@ const servicesError = ref('')
 const servicesSuccess = ref('')
 const weekDays = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado']
 const initials = computed(() => therapist.value?.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() ?? '•')
+type TabId = 'details' | 'availability' | 'adjustments' | 'insurances' | 'services'
+const activeTab = ref<TabId>('details')
+const tabs = computed<{ id: TabId; label: string }[]>(() => [
+  { id: 'details', label: 'Dados pessoais' },
+  ...(therapist.value?.role === 'therapist' ? [
+    { id: 'availability' as const, label: 'Disponibilidade' },
+    { id: 'adjustments' as const, label: 'Aberturas e bloqueios' },
+    { id: 'insurances' as const, label: 'Convênios' },
+    { id: 'services' as const, label: 'Serviços' },
+  ] : []),
+])
+
+function navigateTabs(event: KeyboardEvent, index: number) {
+  let nextIndex: number
+  if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.value.length
+  else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.value.length) % tabs.value.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = tabs.value.length - 1
+  else return
+  event.preventDefault()
+  const next = tabs.value[nextIndex]
+  if (!next) return
+  activeTab.value = next.id
+  document.getElementById(`therapist-tab-${next.id}`)?.focus()
+}
 
 async function load(uid: string) {
   loading.value = true
@@ -272,7 +297,10 @@ function formatCellphone(value: string | null) {
   return value || '—'
 }
 
-watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) }, { immediate: true })
+watch(() => route.params.uid, (uid) => {
+  activeTab.value = 'details'
+  if (typeof uid === 'string') load(uid)
+}, { immediate: true })
 </script>
 
 <template>
@@ -286,7 +314,7 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
   </header>
   <p v-if="loading" class="empty-state" role="status">Carregando...</p>
   <p v-else-if="error" class="error notice-error" role="alert">{{ error }}</p>
-  <section v-else-if="therapist" class="profile-card content-card">
+  <div v-else-if="therapist" class="therapist-workspace content-card">
     <div class="profile-summary">
       <div class="profile-avatar" aria-hidden="true">{{ initials }}</div>
       <div class="profile-primary">
@@ -299,6 +327,24 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
       </div>
     </div>
 
+    <nav class="therapist-tabs" role="tablist" aria-label="Informações do profissional">
+      <button
+        v-for="(tab, index) in tabs"
+        :id="`therapist-tab-${tab.id}`"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :class="{ active: activeTab === tab.id }"
+        :aria-selected="activeTab === tab.id"
+        :aria-controls="`therapist-panel-${tab.id}`"
+        :tabindex="activeTab === tab.id ? 0 : -1"
+        @click="activeTab = tab.id"
+        @keydown="navigateTabs($event, index)"
+      >{{ tab.label }}</button>
+    </nav>
+    <p v-if="therapist.role === 'therapist' && availabilityError" class="workspace-notice error notice-error" role="alert">{{ availabilityError }}</p>
+
+  <section v-show="activeTab === 'details'" id="therapist-panel-details" class="profile-card" role="tabpanel" aria-labelledby="therapist-tab-details" tabindex="0">
     <div class="profile-sections">
       <section class="profile-section" aria-labelledby="identification-title">
         <h4 id="identification-title">Identificação</h4>
@@ -322,7 +368,7 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
       <span>Usuário cadastrado em {{ formatDateOnly(therapist.created_at) }}</span>
     </footer>
   </section>
-  <section v-if="therapist?.role === 'therapist'" class="availability-card content-card" aria-labelledby="availability-title">
+  <section v-if="therapist.role === 'therapist'" v-show="activeTab === 'availability'" id="therapist-panel-availability" class="availability-card" role="tabpanel" aria-labelledby="therapist-tab-availability" tabindex="0">
     <header class="availability-heading">
       <div>
         <h3 id="availability-title">Disponibilidade semanal</h3>
@@ -333,7 +379,6 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
       </button>
     </header>
     <p v-if="availabilityLoading" class="empty-state" role="status">Carregando horários...</p>
-    <p v-if="availabilityError" class="error notice-error" role="alert">{{ availabilityError }}</p>
     <p v-if="availabilitySuccess" class="notice-success" role="status">{{ availabilitySuccess }}</p>
     <div v-if="!availabilityLoading" class="availability-days">
       <section v-for="(day, dayIndex) in weekDays" :key="day" class="availability-day">
@@ -351,7 +396,8 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
         </div>
       </section>
     </div>
-    <div class="adjustments-section">
+  </section>
+  <section v-if="therapist.role === 'therapist'" v-show="activeTab === 'adjustments'" id="therapist-panel-adjustments" class="availability-card adjustments-section" role="tabpanel" aria-labelledby="therapist-tab-adjustments" tabindex="0">
       <h3>Aberturas e bloqueios</h3>
       <p>Adicione horários extras por período ou bloqueie períodos de ausência.</p>
       <p v-if="adjustmentError" class="error notice-error" role="alert">{{ adjustmentError }}</p>
@@ -381,9 +427,8 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
           <p v-else class="availability-empty">Nenhum bloqueio futuro.</p>
         </form>
       </div>
-    </div>
   </section>
-  <section v-if="therapist?.role === 'therapist'" class="insurance-card content-card" aria-labelledby="insurance-rules-title">
+  <section v-if="therapist.role === 'therapist'" v-show="activeTab === 'insurances'" id="therapist-panel-insurances" class="insurance-card" role="tabpanel" aria-labelledby="therapist-tab-insurances" tabindex="0">
     <header class="availability-heading">
       <div><h3 id="insurance-rules-title">Convênios aceitos</h3><p>Sem faixas definidas, o vínculo não restringe a jornada semanal do profissional.</p></div>
       <button type="button" class="action-button" :disabled="insuranceSaving" @click="saveInsuranceRules">{{ insuranceSaving ? 'Salvando...' : 'Salvar convênios' }}</button>
@@ -429,7 +474,7 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
     </div>
     <p v-else class="availability-empty">Nenhum convênio vinculado.</p>
   </section>
-  <section v-if="therapist?.role === 'therapist'" class="insurance-card content-card" aria-labelledby="therapist-services-title">
+  <section v-if="therapist.role === 'therapist'" v-show="activeTab === 'services'" id="therapist-panel-services" class="insurance-card" role="tabpanel" aria-labelledby="therapist-tab-services" tabindex="0">
     <header class="availability-heading">
       <div><h3 id="therapist-services-title">Serviços atendidos</h3><p>Somente os serviços selecionados poderão ser agendados com este profissional.</p></div>
       <button type="button" class="action-button" :disabled="servicesSaving" @click="saveTherapistServices">{{ servicesSaving ? 'Salvando...' : 'Salvar serviços' }}</button>
@@ -444,10 +489,17 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
     </div>
     <p v-else class="availability-empty">Nenhum serviço cadastrado. Cadastre um serviço antes de vinculá-lo.</p>
   </section>
+  </div>
 </template>
 
 <style scoped>
 .profile-heading { margin-bottom: 30px; }
+.therapist-workspace { margin-top: 0; padding: 0; overflow: hidden; }
+.therapist-tabs { display: flex; gap: 6px; padding: 12px 18px 0; border-bottom: 1px solid var(--tenant-border, #e5ece6); overflow-x: auto; }
+.therapist-tabs button { flex-shrink: 0; padding: 13px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--tenant-muted, #718379); font-size: 13px; font-weight: 650; cursor: pointer; }
+.therapist-tabs button.active { border-bottom-color: var(--tenant-ink, #285d43); color: var(--tenant-ink, #285d43); }
+.therapist-tabs button:focus-visible { outline: 2px solid var(--tenant-ink, #285d43); outline-offset: -3px; }
+.workspace-notice { margin: 20px 28px 0; }
 .profile-card { margin-top: 0; padding: 0; overflow: hidden; }
 .profile-summary { display: flex; align-items: center; gap: 18px; padding: 28px; background: var(--tenant-surface-subtle, #f7f9f7); border-bottom: 1px solid var(--tenant-border, #e5ece6); }
 .profile-avatar { display: grid; flex: 0 0 58px; width: 58px; height: 58px; place-items: center; border-radius: 18px; background: var(--tenant-surface, #e7f0e8); color: var(--tenant-ink, #285d43); font-size: 19px; font-weight: 750; }
@@ -469,7 +521,7 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
 .profile-detail dd { margin: 0; color: var(--tenant-ink, #233832); font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .profile-footer { padding: 15px 28px; border-top: 1px solid var(--tenant-border, #e5ece6); color: var(--tenant-muted, #718379); font-size: 11px; }
 .availability-card { padding: 26px 28px; }
-.insurance-card { margin-top: 18px; padding: 26px 28px; }
+.insurance-card { padding: 26px 28px; }
 .therapist-service-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
 .therapist-service-option { display: flex !important; align-items: flex-start; gap: 10px !important; padding: 12px; border: 1px solid var(--tenant-border, #e5ece6); border-radius: 8px; cursor: pointer; }
 .therapist-service-option input { width: 16px; height: 16px; margin-top: 2px; }
@@ -494,7 +546,6 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
 .return-actions { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0; }
 .return-range { display: grid; grid-template-columns: minmax(120px, .9fr) minmax(130px, 1fr) minmax(95px, .7fr) minmax(95px, .7fr) auto auto; align-items: end; gap: 8px; margin-top: 10px; }
 .return-range label { display: grid; gap: 5px; color: var(--tenant-muted, #718379); font-size: 11px; }
-.adjustments-section { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--tenant-border, #e5ece6); }
 .adjustments-section > h3 { margin-bottom: 5px; }
 .adjustments-section > p { color: var(--tenant-muted, #718379); font-size: 12px; }
 .adjustment-forms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
@@ -524,6 +575,8 @@ watch(() => route.params.uid, (uid) => { if (typeof uid === 'string') load(uid) 
   .profile-section { padding: 22px; }
   .profile-section + .profile-section { border-top: 1px solid var(--tenant-border, #e5ece6); border-left: 0; }
   .profile-footer { padding: 15px 22px; }
+  .therapist-tabs { padding-left: 12px; padding-right: 12px; }
+  .workspace-notice { margin-left: 22px; margin-right: 22px; }
   .availability-card { padding: 22px; }
   .availability-heading { align-items: flex-start; flex-direction: column; }
   .availability-days { grid-template-columns: 1fr; }

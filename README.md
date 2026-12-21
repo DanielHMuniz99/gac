@@ -106,10 +106,9 @@ docker compose down -v
 
 A opção **Agendamentos** no menu apresenta uma prévia da agenda e das
 visualizações de relatório, meus agendamentos e lixeira. O calendário permite
-navegar entre datas. A tela de novo agendamento também é uma prévia: não salva
-dados nem verifica disponibilidade ou regras. O formulário detalhado de
-programação de atendimentos depende de uma referência adicional. Agendamentos,
-filtros e demais ações ainda não estão integrados ao backend.
+navegar entre datas. No novo agendamento, a barra de horários usa as vagas
+retornadas pela API; horários indisponíveis são ignorados e a disponibilidade é
+revalidada ao salvar. Algumas visualizações e filtros ainda são prévias.
 
 O caminho de navegação das telas da empresa é gerado automaticamente pela URL.
 Para personalizar o nome de uma rota, use `meta.breadcrumb` no roteador; para
@@ -221,6 +220,9 @@ docker compose exec api php artisan tenants:migrate mothership
 O provisionador já executa as migrações automaticamente ao criar uma empresa
 nova. Migrações do registro central continuam usando a conexão
 `tenant_registry`, documentada acima.
+
+O cadastro de salas requer as migrações dos bancos das empresas. Salas em
+manutenção ou inativas não ficam disponíveis para novas alocações e reservas.
 
 ```bash
 docker compose exec tenant-provisioner \

@@ -4,7 +4,7 @@ import MonthCalendar from '../MonthCalendar.vue'
 import { getCsrfToken, request } from '../../api'
 import type { User } from '../../api'
 
-defineProps<{ user?: User }>()
+const props = defineProps<{ user?: User }>()
 const emit = defineEmits<{ 'session-expired': [] }>()
 
 const views = [
@@ -36,13 +36,23 @@ interface Appointment {
   visibility: 'public' | 'private'
   notes: string | null
   charge: { uid: string; description: string; amount: string; status: string } | null
+  room_reservation_status: 'reserved' | 'in_use' | 'completed' | 'cancelled' | null
   room: { uid: string; name: string } | null
 }
+interface RoomOption { uid: string; name: string; is_shared: boolean; can_select: boolean; reason: string | null }
 const appointments = ref<Appointment[]>([])
 const loading = ref(false)
 const error = ref('')
 const statusError = ref('')
 const busyUid = ref('')
+const roomDialogAppointment = ref<Appointment | null>(null)
+const roomOptions = ref<RoomOption[]>([])
+const roomLoading = ref(false)
+const roomError = ref('')
+const roomReservation = ref<{ uid: string; name: string } | null>(null)
+const selectedRoomUid = ref('')
+const roomSaving = ref(false)
+const isMaster = computed(() => props.user?.role === 'master')
 const dateKey = computed(() => `${selected.value.getFullYear()}-${String(selected.value.getMonth() + 1).padStart(2, '0')}-${String(selected.value.getDate()).padStart(2, '0')}`)
 const statusLabels = { pending: 'Pendente', confirmed: 'Confirmado', in_progress: 'Em atendimento', completed: 'Concluído', cancelled: 'Cancelado' }
 function participantNames(appointment: Appointment) { return appointment.participants.map((participant) => participant.name).join(', ') || 'Pessoal' }
@@ -62,22 +72,70 @@ async function loadAppointments() {
   } finally { loading.value = false }
 }
 
-async function updateStatus(appointment: Appointment, status: 'confirmed' | 'in_progress' | 'completed' | 'cancelled') {
+async function updateStatus(appointment: Appointment, status: 'confirmed' | 'in_progress' | 'completed' | 'cancelled', roomUid?: string | null) {
   busyUid.value = appointment.uid
   statusError.value = ''
   try {
     const token = await getCsrfToken()
     const response = await request(`/api/appointments/${appointment.uid}/status`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(status === 'in_progress' ? { room_uid: roomUid || null } : {}) }),
     })
     const data = await response.json().catch(() => ({}))
     if (response.status === 401) { emit('session-expired'); return }
     if (!response.ok) throw new Error(data.message || 'Não foi possível atualizar a situação.')
     await loadAppointments()
+    roomDialogAppointment.value = null
   } catch (cause) {
     statusError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível atualizar a situação.'
   } finally { busyUid.value = '' }
+}
+
+async function openRoomDialog(appointment: Appointment) {
+  roomDialogAppointment.value = appointment
+  roomLoading.value = true
+  roomError.value = ''
+  roomOptions.value = []
+  roomReservation.value = null
+  selectedRoomUid.value = ''
+  try {
+    const response = await request(`/api/appointments/${appointment.uid}/rooms`)
+    if (response.status === 401) { emit('session-expired'); return }
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.message || 'Não foi possível carregar as salas.')
+    roomOptions.value = data.room_options.rooms
+    roomReservation.value = data.room_options.reservation
+    selectedRoomUid.value = data.room_options.reservation?.uid ?? ''
+  } catch (cause) {
+    roomError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível carregar as salas.'
+  } finally { roomLoading.value = false }
+}
+
+async function reallocateRoom() {
+  const appointment = roomDialogAppointment.value
+  if (!appointment || !selectedRoomUid.value || !isMaster.value) return
+  roomSaving.value = true
+  roomError.value = ''
+  try {
+    const token = await getCsrfToken()
+    const response = await request(`/api/appointments/${appointment.uid}/room`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+      body: JSON.stringify({ room_uid: selectedRoomUid.value }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (response.status === 401) { emit('session-expired'); return }
+    if (!response.ok) throw new Error(data.message || 'Não foi possível realocar a sala.')
+    await loadAppointments()
+    await openRoomDialog(appointment)
+  } catch (cause) {
+    roomError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível realocar a sala.'
+  } finally { roomSaving.value = false }
+}
+
+function closeRoomDialog() {
+  if (busyUid.value) return
+  roomDialogAppointment.value = null
+  roomError.value = ''
 }
 
 watch([dateKey, view], () => { void loadAppointments() })
@@ -100,7 +158,7 @@ onMounted(() => { void loadAppointments() })
           <button type="button" disabled>Importar agenda <small>Em breve</small></button>
         </div>
       </details>
-      <RouterLink v-if="user?.role === 'master'" to="/agendamentos/series/nova" class="secondary-button">Criar série</RouterLink>
+      <RouterLink v-if="props.user?.role === 'master'" to="/agendamentos/series/nova" class="secondary-button">Criar série</RouterLink>
       <RouterLink to="/agendamentos/novo" class="action-button">+ Novo agendamento</RouterLink>
     </div>
   </header>
@@ -189,13 +247,13 @@ onMounted(() => { void loadAppointments() })
           <div v-else-if="!error" class="day-appointments">
             <article v-for="appointment in appointments" :key="appointment.uid" class="day-appointment">
               <div class="appointment-time"><strong>{{ appointment.starts_at.slice(11, 16) }}</strong><span>{{ appointment.ends_at.slice(11, 16) }}</span></div>
-              <div class="appointment-info"><strong>{{ appointment.appointment_type === 'event' ? appointment.event_title : appointment.patient?.name }}</strong><span v-if="appointment.appointment_type === 'event'">Evento · {{ participantNames(appointment) }}<template v-if="appointment.visibility === 'private'"> · Privado</template></span><span v-else>{{ appointment.service?.name }} · {{ appointment.therapist?.name }}</span><span v-if="appointment.insurance">{{ appointment.insurance.name }}</span><span v-if="appointment.room">Sala · {{ appointment.room.name }}</span><span v-if="appointment.appointment_type === 'return'" class="return-label">Retorno gratuito</span><span v-if="appointment.charge" class="charge-label">Cobrança pendente · {{ Number(appointment.charge.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) }}</span><span v-if="appointment.notes" class="appointment-notes">{{ appointment.notes }}</span></div>
+              <div class="appointment-info"><strong>{{ appointment.appointment_type === 'event' ? appointment.event_title : appointment.patient?.name }}</strong><span v-if="appointment.appointment_type === 'event'">Evento · {{ participantNames(appointment) }}<template v-if="appointment.visibility === 'private'"> · Privado</template></span><span v-else>{{ appointment.service?.name }} · {{ appointment.therapist?.name }}</span><span v-if="appointment.insurance">{{ appointment.insurance.name }}</span><span v-if="appointment.room">{{ appointment.room_reservation_status === 'in_use' ? 'Sala em uso' : 'Sala reservada' }} · {{ appointment.room.name }}</span><span v-if="appointment.appointment_type === 'return'" class="return-label">Retorno gratuito</span><span v-if="appointment.charge" class="charge-label">Cobrança pendente · {{ Number(appointment.charge.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) }}</span><span v-if="appointment.notes" class="appointment-notes">{{ appointment.notes }}</span></div>
               <span class="appointment-status" :class="`status-${appointment.status}`">{{ statusLabels[appointment.status] }}</span>
               <div class="appointment-status-actions">
                 <button v-if="appointment.status === 'pending'" type="button" class="text-button" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'confirmed')">Confirmar</button>
-                <button v-if="appointment.status === 'confirmed'" type="button" class="text-button" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'in_progress')">Iniciar</button>
+                <button v-if="appointment.status === 'confirmed'" type="button" class="text-button" :disabled="busyUid === appointment.uid" @click="openRoomDialog(appointment)">Iniciar</button>
                 <button v-if="appointment.status === 'in_progress'" type="button" class="text-button" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'completed')">Concluir</button>
-                <button v-if="appointment.status === 'pending' || appointment.status === 'confirmed'" type="button" class="text-button cancel-link" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'cancelled')">Cancelar</button>
+                <button v-if="appointment.status === 'pending' || appointment.status === 'confirmed' || appointment.status === 'in_progress'" type="button" class="text-button cancel-link" :disabled="busyUid === appointment.uid" @click="updateStatus(appointment, 'cancelled')">Cancelar</button>
               </div>
             </article>
           </div>
@@ -208,6 +266,35 @@ onMounted(() => { void loadAppointments() })
         <span class="preview-badge">PRÉVIA</span>
       </div>
       <p class="empty-state">Os agendamentos ainda não estão disponíveis nesta prévia.</p>
+    </section>
+  </div>
+  <div v-if="roomDialogAppointment" class="room-dialog-backdrop" @click.self="closeRoomDialog">
+    <section class="room-dialog" role="dialog" aria-modal="true" aria-labelledby="room-dialog-title">
+      <button type="button" class="room-dialog-close" aria-label="Fechar" :disabled="!!busyUid" @click="closeRoomDialog">×</button>
+      <span class="section-label">INÍCIO DO ATENDIMENTO</span>
+      <h2 id="room-dialog-title">Escolha uma sala</h2>
+      <p class="room-dialog-copy">{{ roomDialogAppointment.patient?.name ?? roomDialogAppointment.event_title }} · {{ roomDialogAppointment.starts_at.slice(11, 16) }}</p>
+      <p v-if="roomLoading" class="room-loading" role="status">Verificando salas...</p>
+      <p v-else-if="roomError" class="error" role="alert">{{ roomError }}</p>
+      <template v-else>
+        <p v-if="roomReservation" class="room-reservation-note">Este agendamento já tem uma reserva válida em <strong>{{ roomReservation.name }}</strong>.</p>
+        <p v-if="isMaster" class="room-hint">A realocação vale somente para esta ocorrência; a grade semanal do profissional não muda.</p>
+        <p v-if="!roomReservation && roomOptions.length === 0" class="room-reservation-note">Não há salas disponíveis para este atendimento. Você pode continuar sem sala.</p>
+        <div v-if="roomOptions.length" class="room-option-list" role="radiogroup" aria-label="Salas disponíveis">
+          <label v-for="room in roomOptions" :key="room.uid" class="room-option" :class="{ unavailable: !room.can_select, selected: selectedRoomUid === room.uid }">
+            <input v-model="selectedRoomUid" type="radio" name="appointment-room" :value="room.uid" :disabled="!room.can_select || (!!roomReservation && !isMaster)" />
+            <span><strong>{{ room.name }}</strong><small>{{ room.reason ?? (room.is_shared ? 'Uso compartilhado permitido' : 'Sala individual') }}</small></span>
+            <span v-if="roomReservation && selectedRoomUid === room.uid" class="room-reserved-tag">Reservada</span>
+          </label>
+        </div>
+        <p v-if="roomOptions.some((room) => !room.can_select)" class="room-hint">As salas bloqueadas ou ocupadas aparecem indisponíveis. A confirmação é validada novamente pelo servidor.</p>
+      </template>
+      <div class="room-dialog-actions">
+        <button type="button" class="secondary-button" :disabled="roomLoading || roomSaving || !!busyUid" @click="closeRoomDialog">Voltar</button>
+        <button v-if="isMaster && selectedRoomUid && selectedRoomUid !== roomReservation?.uid" type="button" class="secondary-button" :disabled="roomLoading || roomSaving || !!busyUid || !!roomError" @click="reallocateRoom">{{ roomSaving ? 'Salvando...' : 'Salvar realocação' }}</button>
+        <button v-if="!roomReservation" type="button" class="secondary-button" :disabled="roomLoading || roomSaving || !!busyUid" @click="updateStatus(roomDialogAppointment, 'in_progress', null)">Iniciar sem sala</button>
+        <button type="button" class="action-button" :disabled="roomLoading || roomSaving || !!roomError || !!busyUid || (!roomReservation && !selectedRoomUid) || (isMaster && selectedRoomUid !== roomReservation?.uid)" @click="updateStatus(roomDialogAppointment, 'in_progress', selectedRoomUid)">{{ busyUid ? 'Iniciando...' : 'Iniciar atendimento' }}</button>
+      </div>
     </section>
   </div>
 </template>
@@ -280,6 +367,23 @@ onMounted(() => { void loadAppointments() })
 .status-completed { background: #edf0f4; color: #526179; }
 .appointment-status-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 10px; }
 .cancel-link { color: #915454; }
+.room-dialog-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(25, 40, 32, .42); }
+.room-dialog { position: relative; width: min(100%, 520px); max-height: min(90vh, 700px); overflow-y: auto; padding: 28px; border: 1px solid var(--tenant-border, #e0e9e2); border-radius: 14px; background: #fff; box-shadow: 0 20px 60px rgba(20, 40, 30, .2); }
+.room-dialog-close { position: absolute; top: 14px; right: 16px; border: 0; background: transparent; color: var(--tenant-muted, #718379); font-size: 24px; cursor: pointer; }
+.room-dialog h2 { margin: 8px 32px 4px 0; color: var(--tenant-ink, #294a38); font-size: 22px; }
+.room-dialog-copy, .room-reservation-note, .room-hint { color: var(--tenant-muted, #718379); font-size: 13px; line-height: 1.5; }
+.room-reservation-note { padding: 11px 13px; border-radius: 8px; background: var(--tenant-surface, #edf5ef); }
+.room-option-list { display: grid; gap: 8px; margin-top: 16px; }
+.room-option { display: flex; align-items: center; gap: 11px; min-height: 60px; padding: 10px 12px; border: 1px solid var(--tenant-border, #dce5de); border-radius: 9px; cursor: pointer; }
+.room-option.selected { border-color: var(--tenant-ink, #285d43); background: var(--tenant-surface, #edf5ef); }
+.room-option.unavailable { opacity: .55; cursor: not-allowed; }
+.room-option input { flex: 0 0 auto; }
+.room-option > span:nth-child(2) { display: grid; gap: 3px; }
+.room-option strong { color: var(--tenant-ink, #294a38); font-size: 13px; }
+.room-option small { color: var(--tenant-muted, #718379); font-size: 11px; }
+.room-reserved-tag { margin-left: auto; color: var(--tenant-ink, #285d43); font-size: 11px; font-weight: 700; }
+.room-hint { margin: 12px 0 0; font-size: 11px; }
+.room-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
 @media (max-width: 800px) {
   .appointment-calendar { grid-template-columns: 1fr; }
   .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -297,5 +401,8 @@ onMounted(() => { void loadAppointments() })
   .day-appointment { grid-template-columns: 44px minmax(0, 1fr); }
   .appointment-status { grid-column: 2; grid-row: 1; justify-self: start; margin-top: 22px; }
   .appointment-status-actions { grid-column: 2; }
+  .room-dialog { padding: 24px 18px; }
+  .room-dialog-actions { flex-direction: column-reverse; }
+  .room-dialog-actions button { width: 100%; }
 }
 </style>

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['appointment_id', 'room_id', 'starts_at', 'ends_at', 'status'])]
+#[Fillable(['appointment_id', 'room_id', 'starts_at', 'ends_at', 'actual_started_at', 'actual_ended_at', 'status'])]
 class AppointmentRoomReservation extends Model
 {
     protected static function booted(): void
@@ -21,6 +21,6 @@ class AppointmentRoomReservation extends Model
 
     protected function casts(): array
     {
-        return ['starts_at' => 'datetime', 'ends_at' => 'datetime'];
+        return ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'actual_started_at' => 'datetime', 'actual_ended_at' => 'datetime'];
     }
 }

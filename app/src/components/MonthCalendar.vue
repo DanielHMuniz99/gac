@@ -2,18 +2,19 @@
 import { computed, onMounted, ref, watch } from 'vue'
 
 const selected = defineModel<Date>({ required: true })
-const props = defineProps<{ availableDates?: string[]; availabilityReady?: boolean; disablePast?: boolean }>()
+const props = defineProps<{ availableDates?: string[]; availabilityReady?: boolean; availabilityRequired?: boolean; disablePast?: boolean }>()
 const emit = defineEmits<{ 'month-change': [range: { from: string; to: string }] }>()
 const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 const cursor = ref(new Date(selected.value.getFullYear(), selected.value.getMonth(), 1))
+const pendingToday = ref<Date | null>(null)
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 function emitVisibleMonth() {
-  const from = new Date(cursor.value.getFullYear(), cursor.value.getMonth(), 1)
-  const to = new Date(cursor.value.getFullYear(), cursor.value.getMonth() + 1, 0)
-  emit('month-change', { from: dateKey(from), to: dateKey(to) })
+  const first = days.value[0]
+  const last = days.value[days.value.length - 1]
+  if (first && last) emit('month-change', { from: first.key, to: last.key })
 }
 
 const title = computed(() => {
@@ -41,18 +42,34 @@ const days = computed(() => {
 })
 
 watch(selected, (date) => {
+  pendingToday.value = null
   cursor.value = new Date(date.getFullYear(), date.getMonth(), 1)
 })
 watch(cursor, emitVisibleMonth)
+watch(() => props.availabilityReady, (ready) => {
+  const date = pendingToday.value
+  if (!ready || !date) return
+  pendingToday.value = null
+  if (date.getFullYear() === cursor.value.getFullYear() && date.getMonth() === cursor.value.getMonth() && props.availableDates?.includes(dateKey(date))) {
+    selected.value = date
+  }
+})
 onMounted(emitVisibleMonth)
 
 function move(months: number) {
+  pendingToday.value = null
   cursor.value = new Date(cursor.value.getFullYear(), cursor.value.getMonth() + months, 1)
 }
 
 function goToday() {
   const today = new Date()
-  selected.value = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  today.setHours(0, 0, 0, 0)
+  if (!props.availabilityRequired || (props.availabilityReady && props.availableDates?.includes(dateKey(today)))) {
+    pendingToday.value = null
+    selected.value = today
+  } else if (!props.availabilityReady || cursor.value.getFullYear() !== today.getFullYear() || cursor.value.getMonth() !== today.getMonth()) {
+    pendingToday.value = today
+  }
   cursor.value = new Date(today.getFullYear(), today.getMonth(), 1)
 }
 </script>
@@ -74,10 +91,10 @@ function goToday() {
         :key="d.date.getTime()"
         type="button"
         class="calendar-day"
-        :class="{ outside: d.outside, today: d.today, selected: d.selected, available: !d.outside && props.availableDates?.includes(d.key), unavailable: !d.outside && props.availabilityReady && !props.availableDates?.includes(d.key) }"
+        :class="{ outside: d.outside, today: d.today, selected: d.selected, available: props.availabilityReady && props.availableDates?.includes(d.key), unavailable: (props.availabilityReady && !props.availableDates?.includes(d.key)) || (props.availabilityRequired && !props.availabilityReady) }"
         :aria-label="d.date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })"
         :aria-pressed="d.selected"
-        :disabled="Boolean(props.disablePast && d.past) || (Boolean(props.availabilityReady) && !d.outside && !props.availableDates?.includes(d.key))"
+        :disabled="Boolean(props.disablePast && d.past) || (Boolean(props.availabilityRequired) && !props.availabilityReady) || (Boolean(props.availabilityReady) && !props.availableDates?.includes(d.key))"
         @click="selected = d.date"
       >{{ d.date.getDate() }}</button>
     </div>

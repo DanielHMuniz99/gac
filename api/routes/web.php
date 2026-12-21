@@ -65,6 +65,7 @@ Route::prefix('api')->middleware(AuditRequest::class)->group(function (): void {
             Route::post('/appointments', [AppointmentController::class, 'store']);
             Route::get('/appointments', [AppointmentController::class, 'index']);
             Route::patch('/appointments/{uid}/status', [AppointmentController::class, 'updateStatus'])->where('uid', '[0-9a-f]{32}');
+            Route::get('/appointments/{uid}/rooms', [AppointmentController::class, 'roomOptions'])->where('uid', '[0-9a-f]{32}');
             Route::post('/patients/{uid}/cycle', [CareCycleController::class, 'start'])->where('uid', '[0-9a-f]{32}');
             Route::get('/cycles/{uid}', [CareCycleController::class, 'show'])->where('uid', '[0-9a-f]{32}');
             Route::put('/cycles/{uid}/intake-plan', [CareCycleController::class, 'updateIntakePlan'])->where('uid', '[0-9a-f]{32}');
@@ -72,12 +73,16 @@ Route::prefix('api')->middleware(AuditRequest::class)->group(function (): void {
         });
         Route::middleware([EnsureMaster::class, EnsurePasswordChanged::class])->group(function (): void {
             Route::post('/appointment-series', [AppointmentSeriesController::class, 'store']);
+            Route::patch('/appointments/{uid}/room', [AppointmentController::class, 'reassignRoom'])->where('uid', '[0-9a-f]{32}');
             Route::get('/settings/rooms', [RoomController::class, 'index']);
             Route::post('/settings/rooms', [RoomController::class, 'store']);
             Route::patch('/settings/rooms/{uid}', [RoomController::class, 'update'])->where('uid', '[0-9a-f]{32}');
             Route::put('/settings/room-reservation-mode', [RoomController::class, 'updateMode']);
             Route::post('/settings/room-assignments', [RoomController::class, 'storeAssignment']);
             Route::delete('/settings/room-assignments/{uid}', [RoomController::class, 'destroyAssignment'])->where('uid', '[0-9a-f]{32}');
+            Route::put('/settings/therapists/{uid}/room-mode', [RoomController::class, 'updateTherapistMode'])->where('uid', '[0-9a-f]{32}');
+            Route::post('/settings/room-blocks', [RoomController::class, 'storeBlock']);
+            Route::delete('/settings/room-blocks/{uid}', [RoomController::class, 'destroyBlock'])->where('uid', '[0-9a-f]{32}');
             Route::post('/settings/appearance', [TenantAppearanceController::class, 'update']);
             Route::get('/settings/business-hours', [TenantBusinessHoursController::class, 'show']);
             Route::put('/settings/business-hours', [TenantBusinessHoursController::class, 'update']);

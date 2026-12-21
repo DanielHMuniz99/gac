@@ -3,20 +3,26 @@
 namespace App\Http\Controllers;
 
 use App\Models\Room;
+use App\Models\RoomBlock;
 use App\Models\Tenant;
 use App\Models\TenantScheduleSetting;
+use App\Models\TherapistRoomMode;
 use App\Models\TherapistRoomAssignment;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class RoomController extends Controller
 {
+    private const ROOM_FIELDS = ['uid', 'name', 'is_active', 'is_shared', 'type', 'capacity', 'color', 'operational_status', 'resources', 'notes'];
+
     public function index(Request $request): JsonResponse
     {
         $tenant = $this->tenant($request);
         $setting = TenantScheduleSetting::query()->find($tenant->id);
-        $rooms = Room::query()->orderBy('name')->get(['uid', 'name', 'is_active']);
+        $rooms = Room::query()->orderBy('name')->get(self::ROOM_FIELDS);
         $assignments = TherapistRoomAssignment::query()->with(['therapist:id,uid,name', 'room:id,uid,name'])
             ->orderBy('day_of_week')->orderBy('starts_at')->get()
             ->map(fn (TherapistRoomAssignment $assignment) => [
@@ -28,32 +34,72 @@ class RoomController extends Controller
                 'ends_at' => substr($assignment->ends_at, 0, 5),
                 'is_active' => $assignment->is_active,
             ]);
+        $therapists = User::query()->where('role', 'therapist')->where('is_active', true)->orderBy('name')->get(['id', 'uid', 'name']);
+        $explicitModes = TherapistRoomMode::query()->pluck('mode', 'therapist_id');
+        $therapistModes = $therapists->map(function (User $therapist) use ($explicitModes): array {
+            $mode = $explicitModes[$therapist->id] ?? null;
+            if (! in_array($mode, ['fixed', 'dynamic'], true)) {
+                $mode = TherapistRoomAssignment::query()->where('therapist_id', $therapist->id)->where('is_active', true)->exists() ? 'fixed' : 'dynamic';
+            }
+            return ['therapist' => $therapist->only('uid', 'name'), 'mode' => $mode, 'explicit' => isset($explicitModes[$therapist->id])];
+        });
+        $blocks = RoomBlock::query()->with('room:id,uid,name')->where('is_active', true)->where('ends_at', '>=', now())
+            ->orderBy('starts_at')->get()->map(fn (RoomBlock $block) => [
+                'uid' => $block->uid, 'room' => $block->room->only('uid', 'name'),
+                'starts_at' => $block->starts_at->format('Y-m-d\TH:i'), 'ends_at' => $block->ends_at->format('Y-m-d\TH:i'),
+                'reason' => $block->reason,
+            ]);
 
         return response()->json([
             'reservation_mode' => $setting?->room_reservation_mode ?? 'at_start',
             'rooms' => $rooms,
             'assignments' => $assignments,
+            'therapist_modes' => $therapistModes,
+            'blocks' => $blocks,
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
         $this->tenant($request);
-        $data = $request->validate(['name' => ['required', 'string', 'max:120']]);
-        $room = Room::query()->create(['name' => trim($data['name']), 'is_active' => true]);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'type' => ['nullable', 'string', 'max:120'],
+            'capacity' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'is_shared' => ['nullable', 'boolean'],
+            'operational_status' => ['nullable', 'in:active,maintenance,inactive'],
+            'resources' => ['nullable', 'string', 'max:5000'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+        ]);
+        $data['name'] = trim($data['name']);
+        $data['is_shared'] = $data['is_shared'] ?? false;
+        $data['operational_status'] = $data['operational_status'] ?? 'active';
+        $room = Room::query()->create($data);
 
-        return response()->json(['room' => $room->only('uid', 'name', 'is_active')], 201);
+        return response()->json(['room' => $room->only(self::ROOM_FIELDS)], 201);
     }
 
     public function update(Request $request, string $uid): JsonResponse
     {
         $this->tenant($request);
-        $data = $request->validate(['is_active' => ['required', 'boolean']]);
+        $data = $request->validate(['is_active' => ['sometimes', 'boolean'], 'is_shared' => ['sometimes', 'boolean']]);
         $room = Room::query()->where('uid', $uid)->firstOrFail();
-        $room->is_active = $data['is_active'];
+        if (array_key_exists('is_active', $data)) $room->is_active = $data['is_active'];
+        if (array_key_exists('is_shared', $data)) $room->is_shared = $data['is_shared'];
         $room->save();
 
-        return response()->json(['room' => $room->only('uid', 'name', 'is_active')]);
+        return response()->json(['room' => $room->only(self::ROOM_FIELDS)]);
+    }
+
+    public function updateTherapistMode(Request $request, string $uid): JsonResponse
+    {
+        $this->tenant($request);
+        $data = $request->validate(['mode' => ['required', 'in:fixed,dynamic']]);
+        $therapist = User::query()->where('uid', $uid)->where('role', 'therapist')->firstOrFail();
+        $mode = TherapistRoomMode::query()->updateOrCreate(['therapist_id' => $therapist->id], ['mode' => $data['mode']]);
+
+        return response()->json(['therapist_uid' => $therapist->uid, 'mode' => $mode->mode, 'allocations_preserved' => true]);
     }
 
     public function updateMode(Request $request): JsonResponse
@@ -106,6 +152,37 @@ class RoomController extends Controller
     {
         $this->tenant($request);
         TherapistRoomAssignment::query()->where('uid', $uid)->firstOrFail()->delete();
+
+        return response()->json(['deleted' => true]);
+    }
+
+    public function storeBlock(Request $request): JsonResponse
+    {
+        $this->tenant($request);
+        $data = $request->validate([
+            'room_uid' => ['required', 'string', 'size:32'],
+            'starts_at' => ['required', 'date_format:Y-m-d\\TH:i'],
+            'ends_at' => ['required', 'date_format:Y-m-d\\TH:i', 'after:starts_at'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+        $block = DB::transaction(function () use ($data): RoomBlock {
+            $room = Room::query()->where('uid', $data['room_uid'])->where('is_active', true)->lockForUpdate()->firstOrFail();
+            return RoomBlock::query()->create([
+                'room_id' => $room->id,
+                'starts_at' => CarbonImmutable::parse($data['starts_at']),
+                'ends_at' => CarbonImmutable::parse($data['ends_at']),
+                'reason' => trim($data['reason'] ?? '') ?: null,
+                'is_active' => true,
+            ]);
+        });
+
+        return response()->json(['block' => ['uid' => $block->uid]], 201);
+    }
+
+    public function destroyBlock(Request $request, string $uid): JsonResponse
+    {
+        $this->tenant($request);
+        RoomBlock::query()->where('uid', $uid)->firstOrFail()->delete();
 
         return response()->json(['deleted' => true]);
     }

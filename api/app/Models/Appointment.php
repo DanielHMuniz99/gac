@@ -28,6 +28,7 @@ class Appointment extends Model
     public function participants(): BelongsToMany { return $this->belongsToMany(User::class, 'appointment_participants', 'appointment_id', 'therapist_id'); }
     public function series(): BelongsTo { return $this->belongsTo(AppointmentSeries::class, 'series_id'); }
     public function roomReservation(): HasOne { return $this->hasOne(AppointmentRoomReservation::class); }
+    public function roomUsage(): HasOne { return $this->hasOne(RoomUsage::class); }
 
     protected function casts(): array
     {
