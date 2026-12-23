@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import AppointmentMonthCalendar from './AppointmentMonthCalendar.vue'
+import AppointmentDayTimeline from './AppointmentDayTimeline.vue'
 import { getCsrfToken, request } from '../../api'
 import type { User } from '../../api'
 
@@ -16,6 +17,8 @@ const views = [
 type View = typeof views[number]['id']
 
 const view = ref<View>('agenda')
+const dayLayout = ref<'list' | 'timeline'>('list')
+const selectedAppointmentUid = ref('')
 const selected = ref(new Date())
 const selectedLabel = computed(() => {
   const label = selected.value.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -61,6 +64,9 @@ const roomSaving = ref(false)
 const isMaster = computed(() => props.user?.role === 'master')
 const dateKey = computed(() => `${selected.value.getFullYear()}-${String(selected.value.getMonth() + 1).padStart(2, '0')}-${String(selected.value.getDate()).padStart(2, '0')}`)
 const statusLabels = { pending: 'Pendente', confirmed: 'Confirmado', in_progress: 'Em atendimento', completed: 'Concluído', cancelled: 'Cancelado' }
+const visibleAppointments = computed(() => dayLayout.value === 'timeline'
+  ? appointments.value.filter((appointment) => appointment.uid === selectedAppointmentUid.value)
+  : appointments.value)
 function participantNames(appointment: Appointment) { return appointment.participants.map((participant) => participant.name).join(', ') || 'Pessoal' }
 
 async function loadAppointments() {
@@ -168,6 +174,7 @@ function closeRoomDialog() {
 }
 
 watch([dateKey, view], () => { void loadAppointments() })
+watch([dateKey, view], () => { selectedAppointmentUid.value = '' })
 watch([calendarRange, view], () => { void loadCalendarAppointments() })
 onMounted(() => { void loadAppointments() })
 </script>
@@ -259,9 +266,12 @@ onMounted(() => { void loadAppointments() })
     <section v-if="view === 'agenda' || view === 'mine'" class="agenda-content" :aria-label="view === 'mine' ? 'Meus agendamentos' : 'Agenda'">
       <div class="content-heading">
         <div><h3>{{ view === 'mine' ? 'Meus agendamentos' : 'Calendário' }}</h3><p>Selecione um dia para acompanhar os compromissos.</p></div>
-        <span class="preview-badge">INTEGRADO</span>
+        <div class="layout-toggle" role="group" aria-label="Visualização dos compromissos">
+          <button type="button" :aria-pressed="dayLayout === 'list'" @click="dayLayout = 'list'">Lista abaixo</button>
+          <button type="button" :aria-pressed="dayLayout === 'timeline'" @click="dayLayout = 'timeline'">Linha do tempo</button>
+        </div>
       </div>
-      <div class="appointment-calendar">
+      <div class="appointment-calendar" :class="{ 'with-timeline': dayLayout === 'timeline' }">
         <div>
           <AppointmentMonthCalendar v-model="selected" :appointments="calendarAppointments" :loading="calendarLoading" @month-change="calendarRange = $event" />
           <p v-if="calendarError" class="error calendar-error" role="alert">{{ calendarError }} <button type="button" class="text-button" @click="loadCalendarAppointments">Tentar novamente</button></p>
@@ -272,13 +282,18 @@ onMounted(() => { void loadAppointments() })
           <p v-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadAppointments">Tentar novamente</button></p>
           <p v-if="statusError" class="error" role="alert">{{ statusError }}</p>
           <p v-if="loading" class="day-loading" role="status">Carregando agendamentos...</p>
-          <div v-else-if="!error && appointments.length === 0" class="day-empty">
+          <template v-else-if="!error">
+          <template v-if="dayLayout === 'timeline'">
+            <p class="timeline-hint">{{ appointments.length ? 'Selecione um compromisso para ver detalhes e ações.' : 'Não há atendimentos cadastrados para esta data.' }}</p>
+            <AppointmentDayTimeline :appointments="appointments" :date="dateKey" :selected-uid="selectedAppointmentUid" @select="selectedAppointmentUid = $event" />
+          </template>
+          <div v-if="dayLayout === 'list' && appointments.length === 0" class="day-empty">
             <span class="day-empty-icon" aria-hidden="true">◷</span>
             <strong>Dia sem agendamentos</strong>
             <p>Não há atendimentos cadastrados para esta data.</p>
           </div>
-          <div v-else-if="!error" class="day-appointments">
-            <article v-for="appointment in appointments" :key="appointment.uid" class="day-appointment">
+          <div v-if="visibleAppointments.length" class="day-appointments">
+            <article v-for="appointment in visibleAppointments" :key="appointment.uid" class="day-appointment">
               <div class="appointment-time"><strong>{{ appointment.starts_at.slice(11, 16) }}</strong><span>{{ appointment.ends_at.slice(11, 16) }}</span></div>
               <div class="appointment-info"><strong>{{ appointment.appointment_type === 'event' ? appointment.event_title : appointment.patient?.name }}</strong><span v-if="appointment.appointment_type === 'event'">Evento · {{ participantNames(appointment) }}<template v-if="appointment.visibility === 'private'"> · Privado</template></span><span v-else>{{ appointment.service?.name }} · {{ appointment.therapist?.name }}</span><span v-if="appointment.insurance">{{ appointment.insurance.name }}</span><span v-if="appointment.room">{{ appointment.room_reservation_status === 'in_use' ? 'Sala em uso' : 'Sala reservada' }} · {{ appointment.room.name }}</span><span v-if="appointment.appointment_type === 'return'" class="return-label">Retorno gratuito</span><span v-if="appointment.charge" class="charge-label">Cobrança pendente · {{ Number(appointment.charge.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) }}</span><span v-if="appointment.notes" class="appointment-notes">{{ appointment.notes }}</span></div>
               <span class="appointment-status" :class="`status-${appointment.status}`">{{ statusLabels[appointment.status] }}</span>
@@ -290,6 +305,7 @@ onMounted(() => { void loadAppointments() })
               </div>
             </article>
           </div>
+          </template>
         </aside>
       </div>
     </section>
@@ -375,12 +391,19 @@ onMounted(() => { void loadAppointments() })
 .agenda-content { padding: 26px 24px; }
 .content-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .content-heading h3 { font-size: 16px; }
+.layout-toggle { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--tenant-border, #e5ece6); border-radius: 9px; }
+.layout-toggle button { padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--tenant-muted, #718379); font-size: 12px; font-weight: 650; cursor: pointer; }
+.layout-toggle button[aria-pressed="true"] { background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); }
+.layout-toggle button:focus-visible { outline: 2px solid var(--tenant-ink, #285d43); outline-offset: 1px; }
 .preview-badge { flex-shrink: 0; padding: 6px 9px; border-radius: 6px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 10px; font-weight: 700; letter-spacing: .8px; }
 .appointment-calendar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.appointment-calendar.with-timeline { grid-template-columns: minmax(0, 1fr) minmax(280px, 320px); align-items: start; }
 .calendar-error { margin: 12px 0 0; }
 .day-card { padding: 20px; border-radius: 12px; }
 .day-card { display: flex; flex-direction: column; }
 .day-card h3 { line-height: 1.4; }
+.with-timeline .day-card { min-width: 0; border: 1px solid var(--tenant-border, #e5ece6); }
+.timeline-hint { margin: 0 0 14px; color: var(--tenant-muted, #718379); font-size: 12px; line-height: 1.5; }
 .day-empty { display: grid; justify-items: center; align-content: center; flex: 1; gap: 8px; min-height: 155px; padding: 18px 8px; text-align: center; }
 .day-empty-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 4px; border-radius: 14px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 22px; }
 .day-empty strong { color: var(--tenant-ink, #385044); font-size: 13px; }
@@ -420,6 +443,7 @@ onMounted(() => { void loadAppointments() })
 .room-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
 @media (max-width: 800px) {
   .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .appointment-calendar.with-timeline { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
   .agenda-heading { align-items: flex-start; flex-direction: column; }
@@ -429,6 +453,7 @@ onMounted(() => { void loadAppointments() })
   .appointment-filters { margin: 16px 16px 0; }
   .filter-toggle-copy small { display: none; }
   .agenda-content { padding: 22px 16px; }
+  .content-heading { flex-wrap: wrap; }
   .filter-grid { grid-template-columns: 1fr; }
   .actions-menu { right: auto; left: 0; }
   .day-appointment { grid-template-columns: 44px minmax(0, 1fr); }
