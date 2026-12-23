@@ -105,10 +105,15 @@ docker compose down -v
 ## Prévia de agendamentos
 
 A opção **Agendamentos** no menu apresenta uma prévia da agenda e das
-visualizações de relatório, meus agendamentos e lixeira. O calendário permite
-navegar entre datas. No novo agendamento, a barra de horários usa as vagas
-retornadas pela API; horários indisponíveis são ignorados e a disponibilidade é
-revalidada ao salvar. Algumas visualizações e filtros ainda são prévias.
+visualizações de relatório, meus agendamentos e lixeira. O calendário mensal
+exibe os compromissos em cada dia, conforme a visibilidade e a aba selecionada.
+Selecione um dia para ver todos os detalhes; quando houver mais de três
+compromissos, os demais são indicados por um contador. Em telas pequenas, a
+grade pode ser rolada horizontalmente. No novo agendamento, a barra de horários
+usa as vagas retornadas pela API e destaca períodos já ocupados pelo profissional
+ou paciente, sem mostrar detalhes dos compromissos. Horários indisponíveis são
+ignorados e a disponibilidade é revalidada ao salvar. Algumas visualizações e
+filtros ainda são prévias.
 
 O caminho de navegação das telas da empresa é gerado automaticamente pela URL.
 Para personalizar o nome de uma rota, use `meta.breadcrumb` no roteador; para
@@ -191,8 +196,9 @@ O painel central de administração não pertence a uma empresa específica.
 
 Entre no subdomínio da empresa com um usuário master e abra **Configurações** no
 menu. É possível alterar a cor principal, o título da aba, a mensagem da tela
-de acesso e enviar ou remover uma logo (PNG, JPG ou WebP de até 1 MB). As
-alterações são aplicadas ao salvar e não afetam as outras empresas.
+de acesso e enviar ou remover uma logo (PNG, JPG ou WebP de até 1 MB). Clique
+na área da logo ou arraste uma imagem até ela; a prévia aparece antes de salvar.
+As alterações são aplicadas ao salvar e não afetam as outras empresas.
 Os tons secundários são derivados automaticamente da cor principal; avisos de
 erro mantêm sua cor de destaque.
 
