@@ -23,13 +23,19 @@ class AppointmentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'date' => ['required', 'date_format:Y-m-d'],
+            'date' => ['nullable', 'required_without:from', 'prohibits:from,to', 'date_format:Y-m-d'],
+            'from' => ['nullable', 'required_without:date', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'required_without:date', 'date_format:Y-m-d', 'after_or_equal:from'],
             'scope' => ['nullable', 'in:all,mine'],
         ]);
-        $date = CarbonImmutable::createFromFormat('!Y-m-d', $data['date']);
+        $from = CarbonImmutable::createFromFormat('!Y-m-d', $data['date'] ?? $data['from']);
+        $to = CarbonImmutable::createFromFormat('!Y-m-d', $data['date'] ?? $data['to']);
+        if ($from->diffInDays($to) > 41) {
+            throw ValidationException::withMessages(['to' => 'O período pode ter no máximo 42 dias.']);
+        }
         $query = Appointment::query()->with(['patient:id,uid,name', 'therapist:id,uid,name', 'service:id,uid,name,duration_minutes', 'insurance:id,uid,name', 'charge', 'participants:id,uid,name', 'roomReservation.room'])
-            ->where('starts_at', '>=', $date->startOfDay()->toDateTimeString())
-            ->where('starts_at', '<', $date->addDay()->startOfDay()->toDateTimeString());
+            ->where('starts_at', '>=', $from->startOfDay()->toDateTimeString())
+            ->where('starts_at', '<', $to->addDay()->startOfDay()->toDateTimeString());
         $userId = auth()->id();
         $query->where(function ($visible) use ($userId): void {
             $visible->where('visibility', 'public')

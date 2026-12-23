@@ -8,6 +8,20 @@ export function timeInMinutes(time: string): number {
   return hours * 60 + minutes
 }
 
+export function occupiedSegments(intervals: AppointmentTimeSlot[], min: number, max: number): Array<{ start: number; end: number }> {
+  if (max <= min) return []
+  return intervals.flatMap((interval) => {
+    const start = Math.max(min, timeInMinutes(interval.starts_at))
+    const end = Math.min(max, timeInMinutes(interval.ends_at))
+    return start < end ? [{ start: (start - min) / (max - min) * 100, end: (end - min) / (max - min) * 100 }] : []
+  })
+}
+
+export function overlapsOccupied(time: string, duration: number, intervals: AppointmentTimeSlot[]): boolean {
+  const start = timeInMinutes(time)
+  return intervals.some((interval) => start < timeInMinutes(interval.ends_at) && start + duration > timeInMinutes(interval.starts_at))
+}
+
 export function nearestSlot(slots: AppointmentTimeSlot[], minutes: number): AppointmentTimeSlot | undefined {
   return slots.reduce<AppointmentTimeSlot | undefined>((nearest, slot) => {
     if (!nearest || Math.abs(timeInMinutes(slot.starts_at) - minutes) < Math.abs(timeInMinutes(nearest.starts_at) - minutes)) return slot

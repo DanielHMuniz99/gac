@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import MonthCalendar from '../MonthCalendar.vue'
+import AppointmentMonthCalendar from './AppointmentMonthCalendar.vue'
 import { getCsrfToken, request } from '../../api'
 import type { User } from '../../api'
 
@@ -43,6 +43,12 @@ interface RoomOption { uid: string; name: string; is_shared: boolean; can_select
 const appointments = ref<Appointment[]>([])
 const loading = ref(false)
 const error = ref('')
+const calendarAppointments = ref<Appointment[]>([])
+const calendarRange = ref<{ from: string; to: string } | null>(null)
+const calendarLoading = ref(false)
+const calendarError = ref('')
+let dayRequestId = 0
+let calendarRequestId = 0
 const statusError = ref('')
 const busyUid = ref('')
 const roomDialogAppointment = ref<Appointment | null>(null)
@@ -58,18 +64,41 @@ const statusLabels = { pending: 'Pendente', confirmed: 'Confirmado', in_progress
 function participantNames(appointment: Appointment) { return appointment.participants.map((participant) => participant.name).join(', ') || 'Pessoal' }
 
 async function loadAppointments() {
+  const requestId = ++dayRequestId
   if (view.value !== 'agenda' && view.value !== 'mine') return
   loading.value = true
   error.value = ''
   try {
     const query = new URLSearchParams({ date: dateKey.value, scope: view.value === 'mine' ? 'mine' : 'all' })
     const response = await request(`/api/appointments?${query.toString()}`)
+    if (requestId !== dayRequestId) return
     if (response.status === 401) { emit('session-expired'); return }
     if (!response.ok) throw new Error('Não foi possível carregar os agendamentos.')
-    appointments.value = (await response.json()).appointments
+    const data: { appointments: Appointment[] } = await response.json()
+    if (requestId === dayRequestId) appointments.value = data.appointments
   } catch (cause) {
-    error.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível carregar os agendamentos.'
-  } finally { loading.value = false }
+    if (requestId === dayRequestId) error.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível carregar os agendamentos.'
+  } finally { if (requestId === dayRequestId) loading.value = false }
+}
+
+async function loadCalendarAppointments() {
+  const requestId = ++calendarRequestId
+  const range = calendarRange.value
+  if (!range || (view.value !== 'agenda' && view.value !== 'mine')) return
+  calendarLoading.value = true
+  calendarError.value = ''
+  calendarAppointments.value = []
+  try {
+    const query = new URLSearchParams({ ...range, scope: view.value === 'mine' ? 'mine' : 'all' })
+    const response = await request(`/api/appointments?${query.toString()}`)
+    if (requestId !== calendarRequestId) return
+    if (response.status === 401) { emit('session-expired'); return }
+    if (!response.ok) throw new Error('Não foi possível carregar os compromissos do calendário.')
+    const data: { appointments: Appointment[] } = await response.json()
+    if (requestId === calendarRequestId) calendarAppointments.value = data.appointments
+  } catch (cause) {
+    if (requestId === calendarRequestId) calendarError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível carregar os compromissos do calendário.'
+  } finally { if (requestId === calendarRequestId) calendarLoading.value = false }
 }
 
 async function updateStatus(appointment: Appointment, status: 'confirmed' | 'in_progress' | 'completed' | 'cancelled', roomUid?: string | null) {
@@ -84,7 +113,7 @@ async function updateStatus(appointment: Appointment, status: 'confirmed' | 'in_
     const data = await response.json().catch(() => ({}))
     if (response.status === 401) { emit('session-expired'); return }
     if (!response.ok) throw new Error(data.message || 'Não foi possível atualizar a situação.')
-    await loadAppointments()
+    await Promise.all([loadAppointments(), loadCalendarAppointments()])
     roomDialogAppointment.value = null
   } catch (cause) {
     statusError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível atualizar a situação.'
@@ -125,7 +154,7 @@ async function reallocateRoom() {
     const data = await response.json().catch(() => ({}))
     if (response.status === 401) { emit('session-expired'); return }
     if (!response.ok) throw new Error(data.message || 'Não foi possível realocar a sala.')
-    await loadAppointments()
+    await Promise.all([loadAppointments(), loadCalendarAppointments()])
     await openRoomDialog(appointment)
   } catch (cause) {
     roomError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível realocar a sala.'
@@ -139,6 +168,7 @@ function closeRoomDialog() {
 }
 
 watch([dateKey, view], () => { void loadAppointments() })
+watch([calendarRange, view], () => { void loadCalendarAppointments() })
 onMounted(() => { void loadAppointments() })
 </script>
 
@@ -232,7 +262,10 @@ onMounted(() => { void loadAppointments() })
         <span class="preview-badge">INTEGRADO</span>
       </div>
       <div class="appointment-calendar">
-        <MonthCalendar v-model="selected" />
+        <div>
+          <AppointmentMonthCalendar v-model="selected" :appointments="calendarAppointments" :loading="calendarLoading" @month-change="calendarRange = $event" />
+          <p v-if="calendarError" class="error calendar-error" role="alert">{{ calendarError }} <button type="button" class="text-button" @click="loadCalendarAppointments">Tentar novamente</button></p>
+        </div>
         <aside class="day-card">
           <span class="section-label">DIA SELECIONADO</span>
           <h3>{{ selectedLabel }}</h3>
@@ -343,8 +376,9 @@ onMounted(() => { void loadAppointments() })
 .content-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .content-heading h3 { font-size: 16px; }
 .preview-badge { flex-shrink: 0; padding: 6px 9px; border-radius: 6px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 10px; font-weight: 700; letter-spacing: .8px; }
-.appointment-calendar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 16px; align-items: stretch; }
-.appointment-calendar :deep(.calendar-card), .day-card { padding: 20px; border-radius: 12px; }
+.appointment-calendar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.calendar-error { margin: 12px 0 0; }
+.day-card { padding: 20px; border-radius: 12px; }
 .day-card { display: flex; flex-direction: column; }
 .day-card h3 { line-height: 1.4; }
 .day-empty { display: grid; justify-items: center; align-content: center; flex: 1; gap: 8px; min-height: 155px; padding: 18px 8px; text-align: center; }
@@ -385,7 +419,6 @@ onMounted(() => { void loadAppointments() })
 .room-hint { margin: 12px 0 0; font-size: 11px; }
 .room-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
 @media (max-width: 800px) {
-  .appointment-calendar { grid-template-columns: 1fr; }
   .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import MonthCalendar from '../MonthCalendar.vue'
 import { getCsrfToken, request } from '../../api'
-import { moveSlot, nearestSlot, timeInMinutes, type AppointmentTimeSlot } from './appointmentTimeSlots'
+import { moveSlot, nearestSlot, occupiedSegments, overlapsOccupied, timeInMinutes, type AppointmentTimeSlot } from './appointmentTimeSlots'
 
 const emit = defineEmits<{ 'session-expired': [] }>()
 
@@ -22,6 +22,8 @@ const selectedEventTherapistUids = ref<string[]>([])
 const selectedDate = ref(new Date())
 const selectedTime = ref('')
 const availableSlots = ref<AppointmentTimeSlot[]>([])
+const occupiedIntervals = ref<AppointmentTimeSlot[]>([])
+const slotDuration = ref(30)
 const timeDraft = ref('')
 const invalidTime = ref(false)
 const availabilityLoading = ref(false)
@@ -74,10 +76,15 @@ const selectedService = computed(() => services.value.find((service) => service.
 const selectedSlot = computed(() => availableSlots.value.find((slot) => slot.starts_at === selectedTime.value))
 const firstSlot = computed(() => availableSlots.value[0])
 const lastSlot = computed(() => availableSlots.value[availableSlots.value.length - 1])
-const sliderMin = computed(() => firstSlot.value ? timeInMinutes(firstSlot.value.starts_at) : 0)
-const sliderMax = computed(() => lastSlot.value ? timeInMinutes(lastSlot.value.ends_at) : 0)
+const sliderMin = computed(() => firstSlot.value ? Math.min(timeInMinutes(firstSlot.value.starts_at), ...occupiedIntervals.value.map((interval) => timeInMinutes(interval.starts_at))) : 0)
+const sliderMax = computed(() => lastSlot.value ? Math.max(timeInMinutes(lastSlot.value.ends_at), ...occupiedIntervals.value.map((interval) => timeInMinutes(interval.ends_at))) : 0)
 const sliderValue = computed(() => selectedSlot.value ? timeInMinutes(selectedSlot.value.starts_at) : sliderMin.value)
 const sliderProgress = computed(() => sliderMax.value > sliderMin.value ? (sliderValue.value - sliderMin.value) / (sliderMax.value - sliderMin.value) * 100 : 0)
+const sliderTrack = computed(() => [
+  ...occupiedSegments(occupiedIntervals.value, sliderMin.value, sliderMax.value).map(({ start, end }) => `linear-gradient(to right, transparent ${start}%, #b85c52 ${start}%, #b85c52 ${end}%, transparent ${end}%)`),
+  `linear-gradient(to right, var(--tenant-ink, #285d43) ${sliderProgress.value}%, var(--tenant-border, #dce5de) ${sliderProgress.value}%)`,
+].join(', '))
+const timeConflicts = computed(() => invalidTime.value && Boolean(timeDraft.value) && overlapsOccupied(timeDraft.value, slotDuration.value, occupiedIntervals.value))
 const selectedDateKey = computed(() => {
   const year = selectedDate.value.getFullYear()
   const month = String(selectedDate.value.getMonth() + 1).padStart(2, '0')
@@ -158,6 +165,8 @@ async function loadAvailableSlots() {
   timeDraft.value = ''
   invalidTime.value = false
   availableSlots.value = []
+  occupiedIntervals.value = []
+  slotDuration.value = 30
   appointmentType.value = 'consultation'
   availabilityError.value = ''
   if (mode.value !== 'service' || !selectedTherapistUid.value || !therapistServiceUids.value.length || therapistServicesLoading.value || therapistServicesError.value) {
@@ -174,9 +183,15 @@ async function loadAvailableSlots() {
     if (requestId !== availabilityRequest) return
     if (response.status === 401) { emit('session-expired'); return }
     const data = await response.json().catch(() => ({}))
+    if (requestId !== availabilityRequest) return
     if (!response.ok) throw new Error(data.message || 'Não foi possível consultar os horários.')
+    if (!Array.isArray(data.slots) || !Array.isArray(data.occupied_intervals) || typeof data.duration_minutes !== 'number') {
+      throw new Error('A API retornou dados de disponibilidade inválidos.')
+    }
     const slots: AppointmentTimeSlot[] = data.slots
     availableSlots.value = slots.filter((slot, index) => index === 0 || slot.starts_at !== slots[index - 1]?.starts_at)
+    occupiedIntervals.value = data.occupied_intervals
+    slotDuration.value = data.duration_minutes
     appointmentType.value = data.appointment_type
   } catch (cause) {
     if (requestId === availabilityRequest) availabilityError.value = cause instanceof TypeError ? 'Não foi possível conectar à API.' : cause instanceof Error ? cause.message : 'Não foi possível consultar os horários.'
@@ -543,10 +558,10 @@ onMounted(() => {
                   <p v-if="!availableSlots.length" class="condition-note">Nenhum horário disponível nesta data.</p>
                   <div v-else class="slot-selector">
                     <div class="slot-selector-heading">
-                      <div><h4>Escolha o horário</h4><p id="slot-hint">Arraste o marcador ou use as setas. Horários indisponíveis são ignorados.</p></div>
+                      <div><h4>Escolha o horário</h4><p id="slot-hint">Arraste o marcador ou use as setas. Inícios que conflitam com compromissos ou outras restrições são ignorados.</p></div>
                       <span class="slot-count">{{ availableSlots.length }} {{ availableSlots.length === 1 ? 'vaga' : 'vagas' }}</span>
                     </div>
-                    <div class="slot-range-labels"><span>Primeiro início <strong>{{ firstSlot?.starts_at }}</strong></span><span>Último término <strong>{{ lastSlot?.ends_at }}</strong></span></div>
+                    <div class="slot-range-labels"><span>Início da faixa <strong>{{ `${String(Math.floor(sliderMin / 60)).padStart(2, '0')}:${String(sliderMin % 60).padStart(2, '0')}` }}</strong></span><span>Fim da faixa <strong>{{ `${String(Math.floor(sliderMax / 60)).padStart(2, '0')}:${String(sliderMax % 60).padStart(2, '0')}` }}</strong></span></div>
                     <input
                       type="range"
                       class="slot-range"
@@ -554,9 +569,9 @@ onMounted(() => {
                       :max="sliderMax"
                       step="1"
                       :value="sliderValue"
-                      :style="{ '--slot-progress': `${sliderProgress}%` }"
+                      :style="{ '--slot-track': sliderTrack }"
                       aria-label="Selecionar horário de início"
-                      aria-describedby="slot-hint"
+                      :aria-describedby="occupiedIntervals.length ? 'slot-hint slot-occupied-description' : 'slot-hint'"
                       :aria-valuetext="selectedSlot ? `${selectedSlot.starts_at} até ${selectedSlot.ends_at}` : 'Nenhum horário selecionado'"
                       @pointerdown="!selectedTime && chooseSlot(firstSlot)"
                       @input="onSliderInput"
@@ -570,8 +585,15 @@ onMounted(() => {
                         <input id="slot-end" type="text" :value="selectedSlot?.ends_at ?? ''" placeholder="--:--" readonly />
                       </label>
                     </div>
-                    <p v-if="invalidTime" id="slot-time-error" class="error" role="alert">Horário indisponível. Informe um dos horários permitidos ou use a barra.</p>
+                    <p v-if="invalidTime" id="slot-time-error" class="error" role="alert">{{ timeConflicts ? 'Este horário conflita com um compromisso existente. Escolha outro início.' : 'Horário indisponível. Informe um dos horários permitidos ou use a barra.' }}</p>
                     <p v-else-if="!selectedTime" class="slot-instruction">Selecione um horário para continuar.</p>
+                  </div>
+                  <div v-if="occupiedIntervals.length" class="slot-occupied">
+                    <p id="slot-occupied-description"><span class="slot-occupied-swatch" aria-hidden="true"></span><strong>Horários já ocupados</strong> · {{ selectedPatientUid ? 'Compromissos do profissional ou do paciente.' : 'Compromissos do profissional.' }} {{ availableSlots.length ? 'As faixas destacadas não podem ser utilizadas.' : 'Esses períodos não podem ser utilizados.' }}</p>
+                    <ul aria-label="Períodos ocupados">
+                      <li v-for="interval in occupiedIntervals" :key="`${interval.starts_at}-${interval.ends_at}`">{{ interval.starts_at }}–{{ interval.ends_at }}</li>
+                    </ul>
+                    <p class="slot-occupied-help">O atendimento também não pode começar antes desses períodos se sua duração ultrapassar o início de um compromisso.</p>
                   </div>
                   <p v-if="appointmentType === 'return'" class="notice notice-success">Este agendamento está dentro da regra de retorno gratuito do convênio.</p>
                 </template>
@@ -714,8 +736,8 @@ onMounted(() => {
 .slot-range-labels span:last-child { text-align: right; }
 .slot-range-labels strong { display: block; margin-top: 4px; color: var(--tenant-ink, #294a38); font-size: 14px; }
 .slot-range { display: block; width: 100%; height: 28px; margin: 12px 0 18px; padding: 0; border: 0; background: transparent; appearance: none; cursor: pointer; }
-.slot-range::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: linear-gradient(to right, var(--tenant-ink, #285d43) var(--slot-progress), var(--tenant-border, #dce5de) var(--slot-progress)); }
-.slot-range::-moz-range-track { height: 8px; border-radius: 8px; background: linear-gradient(to right, var(--tenant-ink, #285d43) var(--slot-progress), var(--tenant-border, #dce5de) var(--slot-progress)); }
+.slot-range::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; background: var(--slot-track); }
+.slot-range::-moz-range-track { height: 8px; border-radius: 8px; background: var(--slot-track); }
 .slot-range::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -7px; border: 3px solid #fff; border-radius: 50%; background: var(--tenant-ink, #285d43); box-shadow: 0 0 0 2px var(--tenant-ink, #285d43); appearance: none; }
 .slot-range::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid #fff; border-radius: 50%; background: var(--tenant-ink, #285d43); box-shadow: 0 0 0 2px var(--tenant-ink, #285d43); }
 .slot-range:focus-visible { outline: 3px solid var(--tenant-ink, #285d43); outline-offset: 3px; border-radius: 8px; }
@@ -725,6 +747,12 @@ onMounted(() => {
 .slot-times input[readonly] { background: var(--tenant-surface, #edf5ef); }
 .slot-times input[aria-invalid="true"] { border-color: #a13838; }
 .slot-instruction { margin-top: 12px; }
+.slot-occupied { margin-top: 12px; padding: 14px 16px; border: 1px solid #e8c7c1; border-radius: 10px; background: #fdf7f5; color: #70463f; font-size: 12px; line-height: 1.5; }
+.slot-occupied p { margin: 0; }
+.slot-occupied-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 3px; background: #b85c52; }
+.slot-occupied ul { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; padding: 0; list-style: none; }
+.slot-occupied li { padding: 4px 8px; border-radius: 6px; background: #f3e0dc; color: #743d36; font-weight: 700; }
+.slot-occupied .slot-occupied-help { font-size: 11px; }
 .calendar-holiday-note { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: var(--tenant-surface, #edf5ef); color: var(--tenant-ink, #285d43); font-size: 12px; }
 .event-participants { display: grid; gap: 8px; margin: 20px 0 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--tenant-border, #e5ece6); }
 .event-participants legend { padding-right: 8px; color: var(--tenant-ink, #285d43); font-weight: 700; }

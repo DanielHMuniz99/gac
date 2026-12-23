@@ -92,4 +92,52 @@ class AppointmentTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'master', 'is_active' => false]))
             ->postJson('/api/appointments', [])->assertUnauthorized();
     }
+
+    public function test_calendar_range_includes_both_boundary_days_and_rejects_invalid_ranges(): void
+    {
+        $master = User::factory()->create(['role' => 'master', 'is_active' => true]);
+        foreach (['2026-01-31 23:59', '2026-02-01 00:00', '2026-02-10 12:00', '2026-02-11 23:59', '2026-02-12 00:00'] as $start) {
+            Appointment::create([
+                'created_by' => $master->id, 'starts_at' => $start, 'ends_at' => $start,
+                'appointment_type' => 'event', 'event_title' => $start, 'visibility' => 'public',
+            ]);
+        }
+
+        $this->actingAs($master)->getJson('/api/appointments?from=2026-02-01&to=2026-02-11')
+            ->assertOk()->assertJsonCount(3, 'appointments')
+            ->assertJsonPath('appointments.0.event_title', '2026-02-01 00:00')
+            ->assertJsonPath('appointments.2.event_title', '2026-02-11 23:59');
+        $this->getJson('/api/appointments?from=2026-01-01&to=2026-02-11')->assertOk();
+        $this->getJson('/api/appointments?from=2026-01-01&to=2026-02-12')->assertUnprocessable();
+        $this->getJson('/api/appointments?from=2026-02-11&to=2026-02-01')->assertUnprocessable();
+        $this->getJson('/api/appointments?from=2026-02-01')->assertUnprocessable();
+        $this->getJson('/api/appointments?date=2026-02-01&from=2026-02-01&to=2026-02-02')->assertUnprocessable();
+    }
+
+    public function test_calendar_range_respects_visibility_and_my_appointments_scope(): void
+    {
+        $therapist = User::factory()->create(['role' => 'therapist', 'is_active' => true]);
+        $other = User::factory()->create(['role' => 'therapist', 'is_active' => true]);
+        $create = function (string $title, string $visibility, User $creator): Appointment {
+            return Appointment::create([
+                'created_by' => $creator->id, 'starts_at' => '2026-02-02 09:00', 'ends_at' => '2026-02-02 10:00',
+                'appointment_type' => 'event', 'event_title' => $title, 'visibility' => $visibility,
+            ]);
+        };
+        $create('Público', 'public', $other);
+        $create('Privado de outra pessoa', 'private', $other);
+        $create('Privado criado por mim', 'private', $therapist);
+        $participating = $create('Privado com minha participação', 'private', $other);
+        $participating->participants()->attach($therapist);
+
+        $this->actingAs($therapist)->getJson('/api/appointments?from=2026-02-01&to=2026-02-28&scope=all')
+            ->assertOk()->assertJsonCount(3, 'appointments')
+            ->assertJsonFragment(['event_title' => 'Público'])
+            ->assertJsonFragment(['event_title' => 'Privado criado por mim'])
+            ->assertJsonFragment(['event_title' => 'Privado com minha participação'])
+            ->assertJsonMissing(['event_title' => 'Privado de outra pessoa']);
+        $this->getJson('/api/appointments?from=2026-02-01&to=2026-02-28&scope=mine')
+            ->assertOk()->assertJsonCount(1, 'appointments')
+            ->assertJsonPath('appointments.0.event_title', 'Privado com minha participação');
+    }
 }

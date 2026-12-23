@@ -55,7 +55,7 @@ class AppointmentAvailabilityController extends Controller
 
         [$therapist, $service, $insurance, $tenantId, $patientId] = $this->resolveContext($request, $data);
         $date = CarbonImmutable::createFromFormat('!Y-m-d', $data['date']);
-        $slots = $availability->slots($therapist, $date, $service, $insurance, $tenantId, $patientId);
+        $result = $availability->slotsWithOccupiedIntervals($therapist, $date, $service, $insurance, $tenantId, $patientId);
         $isReturn = $insurance && $patientId !== null
             ? $availability->isFreeReturn($therapist, $patientId, $insurance, $date)
             : false;
@@ -65,7 +65,8 @@ class AppointmentAvailabilityController extends Controller
             'duration_minutes' => $service ? (int) $service->duration_minutes : 30,
             'appointment_type' => $isReturn ? 'return' : 'consultation',
             'calendar_holiday' => $availability->calendarHoliday($date, $tenantId),
-            'slots' => $slots,
+            'slots' => $result['slots'],
+            'occupied_intervals' => $result['occupied_intervals'],
         ]);
     }
 

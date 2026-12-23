@@ -36,11 +36,18 @@ class AppointmentAvailabilityService
     /** @return array<int, array{starts_at: string, ends_at: string}> */
     public function slots(User $therapist, CarbonImmutable $date, ?Service $service, ?Insurance $insurance, ?int $tenantId, ?int $patientId = null): array
     {
-        if ($date->startOfDay()->lessThan(CarbonImmutable::today())) return [];
-        if (($this->calendarHoliday($date, $tenantId)['behavior'] ?? null) === 'block') return [];
+        return $this->slotsWithOccupiedIntervals($therapist, $date, $service, $insurance, $tenantId, $patientId)['slots'];
+    }
+
+    /** @return array{slots: array<int, array{starts_at: string, ends_at: string}>, occupied_intervals: array<int, array{starts_at: string, ends_at: string}>} */
+    public function slotsWithOccupiedIntervals(User $therapist, CarbonImmutable $date, ?Service $service, ?Insurance $insurance, ?int $tenantId, ?int $patientId = null): array
+    {
+        $empty = ['slots' => [], 'occupied_intervals' => []];
+        if ($date->startOfDay()->lessThan(CarbonImmutable::today())) return $empty;
+        if (($this->calendarHoliday($date, $tenantId)['behavior'] ?? null) === 'block') return $empty;
         $duration = $service?->duration_minutes;
         if (! is_int($duration) || $duration < 1 || $duration > 1440) $duration = 30;
-        if ($service && ! TherapistService::where('therapist_id', $therapist->id)->where('service_id', $service->id)->where('is_active', true)->exists()) return [];
+        if ($service && ! TherapistService::where('therapist_id', $therapist->id)->where('service_id', $service->id)->where('is_active', true)->exists()) return $empty;
         $dayOfWeek = $date->dayOfWeek;
         $clinic = [];
         $plannedIntakeEnd = $patientId !== null
@@ -72,7 +79,7 @@ class AppointmentAvailabilityService
         if ($insurance) {
             $link = TherapistInsurance::where('therapist_id', $therapist->id)->where('insurance_id', $insurance->id)
                 ->where('is_active', true)->first();
-            if (! $link) return [];
+            if (! $link) return $empty;
             $isReturn = $patientId !== null && $this->isFreeReturn($therapist, $patientId, $insurance, $date, $link);
             if ($isReturn) {
                 $returnRanges = TherapistReturnAvailability::where('therapist_insurance_id', $link->id)->where('is_active', true)
@@ -105,6 +112,8 @@ class AppointmentAvailabilityService
             $ranges = $this->subtract($ranges, [$from, $to]);
         }
 
+        $rangesBeforeAppointments = $ranges;
+        $occupiedRanges = [];
         $occupied = Appointment::query()->whereIn('status', Appointment::OCCUPYING_STATUSES)
             ->where('starts_at', '<', $date->addDay()->toDateTimeString())
             ->where('ends_at', '>', $date->startOfDay()->toDateTimeString())
@@ -118,6 +127,7 @@ class AppointmentAvailabilityService
             $occupiedEnd = CarbonImmutable::parse($appointment->ends_at);
             $from = $occupiedStart->toDateString() === $date->toDateString() ? $occupiedStart->hour * 60 + $occupiedStart->minute : 0;
             $to = $occupiedEnd->toDateString() === $date->toDateString() ? $occupiedEnd->hour * 60 + $occupiedEnd->minute : 1440;
+            $occupiedRanges[] = [$from, $to];
             $ranges = $this->subtract($ranges, [$from, $to]);
         }
 
@@ -134,7 +144,11 @@ class AppointmentAvailabilityService
         }
 
         usort($slots, fn (array $a, array $b) => $a['starts_at'] <=> $b['starts_at']);
-        return $slots;
+        $intervals = $this->merge($this->intersect($rangesBeforeAppointments, $occupiedRanges));
+        return [
+            'slots' => $slots,
+            'occupied_intervals' => array_map(fn (array $range) => ['starts_at' => $this->time($range[0]), 'ends_at' => $this->time($range[1])], $intervals),
+        ];
     }
 
     /** @return array{date: string, name: string, behavior: string}|null */

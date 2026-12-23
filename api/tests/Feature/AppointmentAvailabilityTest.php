@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Appointment;
 use App\Models\Insurance;
 use App\Models\CareCycle;
 use App\Models\Patient;
@@ -19,6 +20,88 @@ use Tests\TestCase;
 class AppointmentAvailabilityTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_slots_identify_occupied_periods_without_exposing_appointment_details(): void
+    {
+        $this->travelTo(now()->startOfYear()->setMonth(3)->setDay(10)->setTime(8, 0));
+        $master = User::factory()->create(['role' => 'master', 'is_active' => true]);
+        $therapist = User::factory()->create(['role' => 'therapist', 'is_active' => true]);
+        $other = User::factory()->create(['role' => 'therapist', 'is_active' => true]);
+        $patient = Patient::create(['name' => 'Paciente A', 'birth_date' => '1990-01-01']);
+        $service = Service::create(['name' => 'Sessão', 'duration_minutes' => 60]);
+        TherapistService::create(['therapist_id' => $therapist->id, 'service_id' => $service->id, 'is_active' => true]);
+        $date = now()->addDay()->startOfDay();
+        TherapistAvailability::create(['therapist_id' => $therapist->id, 'day_of_week' => $date->dayOfWeek, 'starts_at' => '09:00', 'ends_at' => '17:00']);
+        $create = function (string $start, string $end, array $attributes = []) use ($master, $date): Appointment {
+            return Appointment::create(array_merge([
+                'created_by' => $master->id, 'starts_at' => $date->toDateString().' '.$start,
+                'ends_at' => $date->toDateString().' '.$end, 'appointment_type' => 'event',
+                'event_title' => 'Detalhe privado', 'visibility' => 'private', 'status' => 'confirmed',
+            ], $attributes));
+        };
+        $create('09:00', '09:20', ['therapist_id' => $other->id, 'patient_id' => $patient->id]);
+        $create('10:30', '11:30', ['therapist_id' => $therapist->id]);
+        $participantEvent = $create('11:15', '12:00');
+        $participantEvent->participants()->attach($therapist);
+        $create('13:00', '14:00', ['therapist_id' => $therapist->id, 'status' => 'cancelled']);
+        $create('14:00', '15:00', ['therapist_id' => $other->id]);
+        $create('16:30', '18:00', ['therapist_id' => $therapist->id]);
+
+        $response = $this->actingAs($master)->getJson('/api/availability/slots?'.http_build_query([
+            'therapist_uid' => $therapist->uid, 'patient_uid' => $patient->uid,
+            'service_uid' => $service->uid, 'date' => $date->toDateString(),
+        ]))->assertOk()->assertJsonCount(3, 'occupied_intervals')
+            ->assertJsonPath('occupied_intervals.0', ['starts_at' => '09:00', 'ends_at' => '09:20'])
+            ->assertJsonPath('occupied_intervals.1', ['starts_at' => '10:30', 'ends_at' => '12:00'])
+            ->assertJsonPath('occupied_intervals.2', ['starts_at' => '16:30', 'ends_at' => '17:00'])
+            ->assertJsonMissing(['event_title' => 'Detalhe privado']);
+        $starts = array_column($response->json('slots'), 'starts_at');
+        $this->assertContains('09:20', $starts);
+        $this->assertNotContains('09:40', $starts);
+        $this->assertContains('12:00', $starts);
+        $this->assertContains('13:00', $starts);
+        $this->getJson('/api/availability/slots?'.http_build_query([
+            'therapist_uid' => $therapist->uid, 'service_uid' => $service->uid, 'date' => $date->toDateString(),
+        ]))->assertOk()->assertJsonCount(2, 'occupied_intervals')
+            ->assertJsonPath('occupied_intervals.0', ['starts_at' => '10:30', 'ends_at' => '12:00'])
+            ->assertJsonPath('slots.0.starts_at', '09:00');
+    }
+
+    public function test_fully_booked_period_is_returned_even_when_no_slots_are_available(): void
+    {
+        $this->travelTo(now()->startOfYear()->setMonth(3)->setDay(10)->setTime(8, 0));
+        $master = User::factory()->create(['role' => 'master', 'is_active' => true]);
+        $therapist = User::factory()->create(['role' => 'therapist', 'is_active' => true]);
+        $date = now()->addDay()->startOfDay();
+        TherapistAvailability::create(['therapist_id' => $therapist->id, 'day_of_week' => $date->dayOfWeek, 'starts_at' => '09:00', 'ends_at' => '12:00']);
+        Appointment::create([
+            'created_by' => $master->id, 'therapist_id' => $therapist->id,
+            'starts_at' => $date->copy()->setTime(8, 0), 'ends_at' => $date->copy()->setTime(13, 0),
+            'appointment_type' => 'event', 'event_title' => 'Reunião', 'visibility' => 'private', 'status' => 'pending',
+        ]);
+        $this->actingAs($master)->getJson('/api/availability/slots?'.http_build_query([
+            'therapist_uid' => $therapist->uid, 'date' => $date->toDateString(),
+        ]))->assertOk()->assertJsonCount(0, 'slots')
+            ->assertJsonPath('occupied_intervals.0', ['starts_at' => '09:00', 'ends_at' => '12:00']);
+    }
+
+    public function test_occupied_intervals_are_clipped_at_day_boundaries(): void
+    {
+        $this->travelTo(now()->startOfYear()->setMonth(3)->setDay(10)->setTime(8, 0));
+        $master = User::factory()->create(['role' => 'master', 'is_active' => true]);
+        $therapist = User::factory()->create(['role' => 'therapist', 'is_active' => true]);
+        $date = now()->addDay()->startOfDay();
+        TherapistAvailability::create(['therapist_id' => $therapist->id, 'day_of_week' => $date->dayOfWeek, 'starts_at' => '00:00', 'ends_at' => '02:00']);
+        Appointment::create([
+            'created_by' => $master->id, 'therapist_id' => $therapist->id,
+            'starts_at' => $date->copy()->subDay()->setTime(23, 0), 'ends_at' => $date->copy()->setTime(0, 30),
+            'appointment_type' => 'event', 'event_title' => 'Reunião', 'visibility' => 'private', 'status' => 'confirmed',
+        ]);
+        $this->actingAs($master)->getJson('/api/availability/slots?'.http_build_query([
+            'therapist_uid' => $therapist->uid, 'date' => $date->toDateString(),
+        ]))->assertOk()->assertJsonPath('occupied_intervals.0', ['starts_at' => '00:00', 'ends_at' => '00:30'])
+            ->assertJsonPath('slots.0.starts_at', '00:30');
+    }
 
     public function test_service_without_active_professional_link_has_no_available_slots(): void
     {
